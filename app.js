@@ -144,7 +144,7 @@ async function newFolder(parent) {
 
 // Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen.
 // Neue Namen werden im selben Eingabefenster wie sonst abgefragt.
-function chooseDeck(start) {
+function chooseDeck(start, fresh = false) {  // fresh: über „+ Neues Fach“, noch nichts vorausgewählt
   return new Promise(done => {
     const d = popup();
     d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p><div class="body">
@@ -153,7 +153,7 @@ function chooseDeck(start) {
     const [subBox, topBox] = d.querySelectorAll('.body > div'), [no, yes] = d.querySelectorAll('.row button');
     const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
     const subjects = [...new Set(allDecks().map(subject))];
-    let sub = start ? subject(start) : subjects[0] || '', top = start?.split('::').slice(1).join('::') || '', open = '';
+    let sub = fresh ? '' : start ? subject(start) : subjects[0] || '', top = fresh ? '' : start?.split('::').slice(1).join('::') || '', open = fresh ? 'sub' : '';
     const draw = () => {
       const topics = allDecks().filter(x => x.startsWith(sub + '::')).map(x => x.slice(sub.length + 2));
       const lists = {
@@ -184,9 +184,16 @@ function chooseDeck(start) {
     draw();
   });
 }
+// „+ Neue Karte“: ist schon ein Thema gewählt, geht es direkt zur Karte, sonst erst „Wohin?“
 async function addCard() {
-  const deck = await chooseDeck(scope);
+  const deck = scope.includes('::') ? scope : await chooseDeck(scope);
   if (deck) { library(); form(null, deck); }
+}
+async function addSubject() {
+  const deck = await chooseDeck('', true);
+  if (!deck) return;
+  scope = deck; expanded.add(subject(deck)); panel = true;
+  library(); form(null, deck);
 }
 
 // Symbole
@@ -228,7 +235,7 @@ function library() {
   side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.gear].key; expanded.add(subject(scope)); panel = true; editFolder(); });
   save.onclick = backup;
   res.onchange = () => res.files[0] && restore(res.files[0]);
-  newsub.onclick = async () => { const n = await newFolder(); if (n) { scope = n; panel = true; home(); } };
+  newsub.onclick = addSubject;
 }
 
 const backButton = '<button class="back" id="up">‹ Zurück</button>';
@@ -244,9 +251,7 @@ function home(msg = '') {
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
-  <button id="add">+ Neue Karte</button>
-  ${scope ? ''
-          : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
+  <button id="add">+ Neue Karte</button>`;
   up.onclick = () => { panel = false; home(); };
   dir.onclick = () => {
     const keys = Object.keys(DIRS);
@@ -254,7 +259,6 @@ function home(msg = '') {
     dir.textContent = 'Richtung: ' + DIRS[cfg.dir];
   };
   go.onclick = () => start(due ? dueCards() : extra); add.onclick = addCard; showcards.onclick = list;
-  if (!scope) imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
 }
 
 const label = deck => deck.replace(/::/g, ': ');
@@ -322,7 +326,7 @@ function settings(msg = '') {
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
   <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
-  <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
+  <p><b>Karten holen:</b> Mit „↓ Import“ in der Bibliothek eine Anki-Datei (.apkg) oder ein Backup laden, oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst. Nach „Falsch“ muss die Karte 2× hintereinander richtig sein. Lange Pausen gibt es erst, wenn sie an zwei verschiedenen Tagen richtig war.</p>
   <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Falsch“ kommt gleich wieder, sonst erst am nächsten Tag oder später. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
@@ -332,7 +336,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.20</small></p>`;
+  <p><small>Version 0.23</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -343,8 +347,12 @@ function settings(msg = '') {
   }
 }
 
+// Anki-Dateien sind ZIP-Archive und beginnen mit „PK“; so ist egal, welcher Import-Knopf benutzt wird
+const isZip = async file => (await file.slice(0, 2).text()) === 'PK';
+
 async function importFile(file) {
   try {
+    if (!await isZip(file)) return restore(file);
     app.textContent = 'Importiere …';
     const data = await readApkg(await file.arrayBuffer());
     const old = new Map(cards.map(c => [c.id, c]));
@@ -569,7 +577,8 @@ async function backup() {
 
 async function restore(file) {
   try {
-    const d = JSON.parse(await file.text());
+    if (await isZip(file)) return importFile(file);
+    let d; try { d = JSON.parse(await file.text()); } catch { throw new Error('Diese Datei ist weder ein Anki-Satz (.apkg) noch eine Sicherung dieser App.'); }
     if (d.app !== 'karten') throw new Error('Das ist keine Sicherung dieser App.');
     await write('media', d.media.map(m => ({ ...m, data: fromB64(m.data) })));
     await write('cards', d.cards);
