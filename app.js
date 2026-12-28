@@ -323,8 +323,8 @@ function settings(msg = '') {
   <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
   <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
-  <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
-  <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Nochmal“ kommt gleich wieder, sonst erst nach Tagen. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
+  <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst. Nach „Falsch“ muss die Karte 2× hintereinander richtig sein. Lange Pausen gibt es erst, wenn sie an zwei verschiedenen Tagen richtig war.</p>
+  <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Falsch“ kommt gleich wieder, sonst erst am nächsten Tag oder später. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
   <p><b>Bilder:</b> Beim Schreiben erst in Frage oder Antwort tippen, dann „+ Bild“.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
@@ -332,7 +332,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.19</small></p>`;
+  <p><small>Version 0.20</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -485,7 +485,7 @@ function stats() {
   app.innerHTML = `<div class="board">${backButton}
   <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streak}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
   <div class="pies">${pie('Kartenstand', [['Neu', cards.length - seen.length, '#8c9bb0'], ['Im Aufbau', seen.filter(c => c.s < 21).length, 'var(--c2)'], ['Sicher', seen.filter(c => c.s >= 21).length, 'var(--c4)']])}
-  ${pie('Antworten, 30 Tage', ['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, `var(--c${i + 1})`]))}</div>
+  ${pie('Antworten, 30 Tage', ['Falsch', 'Mit Mühe', 'Sicher', 'Sehr sicher'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, `var(--c${i + 1})`]))}</div>
   <div class="table"><table><tr><th>Themenbereich</th><th></th><th>Sicher</th></tr>${rows}</table></div></div>`;
   up.onclick = () => home();
 }
@@ -534,7 +534,7 @@ function show(open) {
   if (c) { panel = true; view('study'); }
   if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
   app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(!flipped.has(c.id) ? (open ? c.back : c.front) : answerOf(c) + (open ? '<hr>' + c.front : ''))}</div>` +
-    (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
+    (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Falsch', 'Mit Mühe', 'Sicher', 'Sehr sicher'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') ;
   window.scrollTo(0, 0);
   app.querySelectorAll('.card img').forEach(i => i.onload = fitImages);
@@ -544,12 +544,12 @@ function show(open) {
   if (!open) flip.onclick = () => show(true);
   app.querySelectorAll('[data-g]').forEach(btn => btn.onclick = async () => {
     app.querySelectorAll('[data-g]').forEach(x => x.disabled = true);
-    const g = +btn.dataset.g, next = schedule(c, g, Date.now());
+    const g = +btn.dataset.g, next = rate(c, g, Date.now());
     next.log = [...(c.log || []), [next.last, g]];
     if (!c.s) next.first = today();
     await write('cards', [next]);
     cards[cards.findIndex(x => x.id === c.id)] = next;
-    queue.shift(); if (g === 1) queue.splice(Math.min(5, queue.length), 0, next);
+    queue.shift(); if (next.relearn) queue.splice(Math.min(g === 1 ? 5 : 8, queue.length), 0, next);  // noch nicht 2× richtig: kommt wieder
     show(false);
   });
 }

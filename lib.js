@@ -151,4 +151,20 @@ function schedule(card, g, now) {
   return { ...card, s, d, last: now, due };
 }
 
-if (typeof module !== 'undefined') module.exports = { readApkg, render, schedule };
+// Fahrschul-Regel obendrauf: Nach „Falsch“ braucht es 2× richtig hintereinander. Einen großen Abstand gibt es erst,
+// wenn die Karte an zwei verschiedenen Tagen richtig war, egal wie sicher man sich beim ersten Mal war.
+function rate(card, g, now) {
+  const next = schedule(card, g, now), day = new Date(now).toDateString();
+  // Karten aus früheren Versionen: zuletzt richtig gilt als bestätigt
+  let streak = card.streak ?? (card.s && card.log?.at(-1)?.[1] > 1 ? 2 : 0);
+  let relearn = card.relearn || 0, streakDay = card.streakDay;  // relearn: so oft muss es noch richtig sein
+  if (g === 1) { streak = 0; relearn = 2; }
+  else if (relearn) { if (!--relearn) { streak = 1; streakDay = day; } }
+  else if (streak !== 1 || streakDay !== day) { streak++; streakDay = day; }
+  let due = next.due;
+  if (relearn) due = now + 10 * 60e3;
+  else if (streak < 2) due = Math.min(due, new Date(now).setHours(24, 0, 0, 0));  // spätestens morgen nochmal
+  return { ...next, streak, relearn, streakDay, due };
+}
+
+if (typeof module !== 'undefined') module.exports = { readApkg, render, schedule, rate };
