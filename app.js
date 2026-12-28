@@ -87,7 +87,7 @@ const inScope = deck => inside(deck, scope);
 function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
   return new Promise(done => {
     const d = document.createElement('dialog');
-    d.innerHTML = `<p><b>${esc(title)}</b></p>${input ? '<input type="text" autocomplete="off">' : ''}
+    d.innerHTML = `<p><b>${esc(title)}</b></p><div class="body">${input ? '<input type="text" autocomplete="off">' : ''}</div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">${esc(ok)}</button></div>`;
     document.body.append(d);
     const field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
@@ -108,43 +108,52 @@ async function newFolder(parent) {
   return full;
 }
 
-// Popup „Ablegen in“: erst Fach, dann Thema; „Neu …“ steht in der jeweiligen Auswahl
+// Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen
 function chooseDeck(start) {
   return new Promise(done => {
     const d = document.createElement('dialog');
-    d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p>
-      <label>Fach<select></select></label><input type="text" placeholder="Name des neuen Fachs" autocomplete="off" hidden>
-      <label>Thema<select></select></label><input type="text" placeholder="Name des neuen Themas" autocomplete="off" hidden>
+    d.tabIndex = -1; d.setAttribute('autofocus', '');
+    d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p><div class="body">
+      <p class="cap">Fach</p><div></div><input type="text" placeholder="Name des neuen Fachs" autocomplete="off" hidden>
+      <p class="cap">Thema</p><div></div><input type="text" placeholder="Name des neuen Themas" autocomplete="off" hidden></div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Weiter</button></div>`;
     document.body.append(d);
-    const [sub, top] = d.querySelectorAll('select'), [newSub, newTop] = d.querySelectorAll('input'), [no, yes] = d.querySelectorAll('button');
+    const [subBox, topBox] = d.querySelectorAll('.body > div'), [newSub, newTop] = d.querySelectorAll('input'), [no, yes] = d.querySelectorAll('.row button');
     const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
-    const option = (v, text, chosen) => `<option value="${esc(v)}" ${v === chosen ? 'selected' : ''}>${esc(text)}</option>`;
     const subjects = [...new Set(allDecks().map(subject))];
-    const first = start ? subject(start) : subjects[0] || NEW;
-    sub.innerHTML = subjects.map(s => option(s, s, first)).join('') + option(NEW, '+ Neues Fach …', first);
-    const check = () => {
-      newSub.hidden = sub.value !== NEW; newTop.hidden = top.value !== NEW;
-      yes.disabled = (!newSub.hidden && !newSub.value.trim()) || (!newTop.hidden && !newTop.value.trim());
-    };
-    const fillTopics = chosen => {
-      top.innerHTML = option('', 'Ohne Thema', chosen) + allDecks().filter(x => x.startsWith(sub.value + '::')).map(x => option(x.slice(sub.value.length + 2), topic(x), chosen)).join('') + option(NEW, '+ Neues Thema …', chosen);
+    let sub = start ? subject(start) : subjects[0] || NEW, top = start?.split('::').slice(1).join('::') || '', open = '';
+    const draw = () => {
+      const lists = {
+        sub: [...subjects.map(s => [s, s]), [NEW, '+ Neues Fach …']],
+        top: [['', 'Ohne Thema'], ...allDecks().filter(x => x.startsWith(sub + '::')).map(x => [x.slice(sub.length + 2), topic(x)]), [NEW, '+ Neues Thema …']],
+      };
+      for (const [id, box, value, input] of [['sub', subBox, sub, newSub], ['top', topBox, top, newTop]]) {
+        box.innerHTML = `<button type="button" class="dd" aria-expanded="${open === id}"><span>${esc(lists[id].find(o => o[0] === value)?.[1] ?? '')}</span>${open === id ? UP : DOWN}</button>` +
+          (open === id ? `<div class="choices">${lists[id].map(([v, n], i) => `<button type="button" data-v="${i}" class="${v === value ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : '');
+        box.querySelector('.dd').onclick = () => { open = open === id ? '' : id; draw(); };
+        box.querySelectorAll('[data-v]').forEach(btn => btn.onclick = () => {
+          const v = lists[id][btn.dataset.v][0];
+          if (id === 'sub') { sub = v; top = ''; } else top = v;
+          open = ''; draw();
+          if (v === NEW) input.focus();
+        });
+      }
+      newSub.hidden = sub !== NEW; newTop.hidden = top !== NEW;
       check();
     };
-    fillTopics(start?.split('::').slice(1).join('::') || '');
-    sub.onchange = () => { fillTopics(''); if (!newSub.hidden) newSub.focus(); };
-    top.onchange = () => { check(); if (!newTop.hidden) newTop.focus(); };
+    const check = () => { yes.disabled = (sub === NEW && !newSub.value.trim()) || (top === NEW && !newTop.value.trim()); };
     newSub.oninput = newTop.oninput = check;
     const end = result => { d.close(); d.remove(); done(result); };
     no.onclick = () => end(null);
     d.oncancel = () => end(null);
     yes.onclick = () => {
       const clean = v => v.replace(/::/g, ' ').trim();
-      const s = sub.value === NEW ? clean(newSub.value) : sub.value, t = top.value === NEW ? clean(newTop.value) : top.value;
+      const s = sub === NEW ? clean(newSub.value) : sub, t = top === NEW ? clean(newTop.value) : top;
       const deck = t ? s + '::' + t : s;
       saveFolders([...stored(), deck]);
       end(deck);
     };
+    draw();
     d.showModal();
   });
 }
@@ -285,7 +294,8 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 10</small></p>`;
+  <a class="btn" href="test.html">Tipptest öffnen</a>
+  <p><small>Version 11</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
