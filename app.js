@@ -92,10 +92,16 @@ function dueCards() {
   return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, left)];
 }
 
-// Freiwillig mehr: erst weitere neue Karten, sonst die unsichersten vorziehen
-function extraCards() {
-  const own = cards.filter(c => inScope(c.deck)), fresh = own.filter(c => !c.s);
-  return (fresh.length ? fresh : own.sort((a, z) => safety(a) - safety(z))).slice(0, cfg.perDay);
+// Freiwillig mehr: alle Karten des Bereichs, neue und bekannte gemischt, ohne Tageslimit
+const extraCards = () => cards.filter(c => inScope(c.deck));
+
+// Umgedreht lernen: die Antwort wird zur Frage. Lückentexte bleiben, wie sie sind.
+const DIRS = { front: 'Frage → Antwort', back: 'Antwort → Frage', mix: 'gemischt' };
+const flipped = new Set();
+function answerOf(c) {
+  const m = c.back.match(/<hr[^>]*id=["']?answer["']?[^>]*>/i);
+  if (m) return c.back.slice(m.index + m[0].length);
+  return c.back.startsWith(c.front) ? c.back.slice(c.front.length).replace(/^\s*<hr[^>]*>/, '') : c.back;
 }
 
 // Bibliothek: angelegte Ordner plus alle Stapel, in denen Karten liegen
@@ -236,14 +242,20 @@ function home(msg = '') {
   if (scope && !allDecks().some(d => inScope(d))) scope = '';
   library();
   const due = dueCards().length, extra = due ? [] : extraCards();
-  const more = extra.length ? `Weiterlernen: ${extra.length} ${extra[0].s ? 'Karten wiederholen' : 'neue Karten'}` : '';
+  const more = extra.length ? `Weiterlernen: alle ${extra.length} Karten` : '';
   app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
+  <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
   <button id="add">+ Neue Karte</button>
   ${scope ? ''
           : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
   up.onclick = () => { panel = false; home(); };
+  dir.onclick = () => {
+    const keys = Object.keys(DIRS);
+    cfg.dir = keys[(keys.indexOf(cfg.dir || 'front') + 1) % keys.length]; localStorage.setItem('cfg', JSON.stringify(cfg));
+    dir.textContent = 'Richtung: ' + DIRS[cfg.dir];
+  };
   go.onclick = () => start(due ? dueCards() : extra); add.onclick = addCard; showcards.onclick = list;
   if (!scope) imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
 }
@@ -309,18 +321,21 @@ function settings(msg = '') {
   ${select('preset', 'Design', PRESETS)}
   ${select('theme', 'Darstellung', [['system', 'Wie System'], ['light', 'Hell'], ['dark', 'Dunkel']])}
   ${select('size', 'Schriftgröße', [[15, 'Klein'], [17, 'Normal'], [20, 'Groß'], [23, 'Sehr groß']])}
-  ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50]])}
+  ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50], [100, 100], [9999, 'Alle']])}
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
   <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
   <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
+  <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Nochmal“ kommt gleich wieder, sonst erst nach Tagen. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
+  <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
+  <p><b>Bilder:</b> Beim Schreiben erst in Frage oder Antwort tippen, dann „+ Bild“.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
   <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen, neue Themen und Löschen.</p>
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.17</small></p>`;
+  <p><small>Version 0.18</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -361,7 +376,7 @@ function form(card, target_) {
   let deck = card?.deck || target_;
   app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2>
   <div class="opt"><span id="where"></span><button class="back" id="change">Ändern</button></div>
-  <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}</div>
+  <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}<label class="btn">+ Bild<input type="file" id="pic" accept="image/*" hidden></label></div>
   <textarea id="f" rows="3" placeholder="Eine Frage" autocapitalize="off" autocorrect="off"></textarea>
   <textarea id="b" rows="4" placeholder="Antwort" autocapitalize="off" autocorrect="off"></textarea>
   <small>Formeln zwischen $ … $ (im Text) oder $$ … $$ (eigene Zeile)${card ? '. Beim Speichern geht besondere Formatierung (z. B. fett, Tabellen) verloren.' : ''}</small>
@@ -380,6 +395,16 @@ function form(card, target_) {
   };
   [f, b].forEach(el => { el.onfocus = () => target = el; el.oninput = update; });
   app.querySelectorAll('[data-s]').forEach(btn => btn.onclick = () => insert(target, SNIPPETS[btn.dataset.s][1]));
+  pic.onchange = async () => {
+    const file = pic.files[0];
+    pic.value = '';
+    if (!file) return;
+    try {
+      const name = await addImage(file);
+      images.push(`<img src="${name}">`);
+      insert(target, `[Bild ${images.length}]`);
+    } catch { await ask('Dieses Bild konnte nicht gelesen werden.'); }
+  };
   update();
   up.onclick = done;
   if (card) del.onclick = async () => {
@@ -399,6 +424,21 @@ function form(card, target_) {
     if (card) return list();
     f.value = b.value = ''; update(); f.focus();
   };
+}
+
+// Foto verkleinern (längste Seite 1600 Pixel) und bei den Medien ablegen
+async function addImage(file) {
+  const bitmap = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bitmap.width * k); canvas.height = Math.round(bitmap.height * k);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, canvas.width, canvas.height);  // durchsichtige Zeichnungen bleiben lesbar
+  g.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  const blob = await new Promise(done => canvas.toBlob(done, 'image/jpeg', 0.85));
+  const item = { name: `eigen-${Date.now()}.jpg`, type: 'image/jpeg', data: new Uint8Array(await blob.arrayBuffer()) };
+  await write('media', [item]);
+  media.set(item.name, item);
+  return item.name;
 }
 
 // Karten des gewählten Bereichs
@@ -473,6 +513,8 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 function start(list) {
   queue = [...list];
   for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }  // gemischt
+  flipped.clear();
+  for (const c of queue) if (!c.front.includes('class="cloze') && (cfg.dir === 'back' || (cfg.dir === 'mix' && Math.random() < 0.5))) flipped.add(c.id);
   show(false);
 }
 
@@ -480,7 +522,7 @@ function show(open) {
   const c = queue[0];
   if (c) { panel = true; view('study'); }
   if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
-  app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(open ? c.back : c.front)}</div>` +
+  app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(!flipped.has(c.id) ? (open ? c.back : c.front) : answerOf(c) + (open ? '<hr>' + c.front : ''))}</div>` +
     (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') ;
   typeset();
