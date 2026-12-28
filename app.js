@@ -92,7 +92,7 @@ function home(msg = '') {
     ${list.map(d => `<label class="thema"><input type="checkbox" data-i="${decks.indexOf(d)}" ${selected.has(d) ? 'checked' : ''}>${esc(topic(d))} <small>(${count([d])})</small></label>`).join('')}</div>`;
   }).join('') || '<p>Noch keine Karten.</p>'}
   <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
-  <label class="btn">Anki-Datei importieren<input type="file" id="imp" accept=".apkg,.zip" hidden></label>
+  <label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>
   <button id="add">Eigene Karte schreiben</button>`;
   app.querySelectorAll('[data-i]').forEach(box => box.onchange = () => { box.checked ? selected.add(decks[box.dataset.i]) : selected.delete(decks[box.dataset.i]); home(); });
   app.querySelectorAll('[data-s]').forEach(box => box.onchange = () => {

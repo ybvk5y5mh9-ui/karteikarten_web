@@ -1,5 +1,5 @@
 // Offline: erst Netz (damit Updates ankommen), sonst Zwischenspeicher
-const C = 'karten-v4';
+const C = 'karten-v5';
 const FILES = ['./', 'index.html', 'lib.js', 'app.js', 'manifest.json', 'icon.png', 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f))))));
 self.addEventListener('fetch', e => {
