@@ -1,5 +1,5 @@
 // Offline: erst Netz (damit Updates ankommen), sonst Zwischenspeicher
-const C = 'karten-v0.25';
+const C = 'karten-v0.27';
 const FILES = ['./', 'index.html', 'lib.js', 'app.js', 'manifest.json', 'icon.png', 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => Promise.allSettled(FILES.map(f => c.add(f))))));
 // alte Versionen aufräumen, sonst sammelt sich bei jedem Update ein weiterer Zwischenspeicher an

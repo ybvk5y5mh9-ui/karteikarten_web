@@ -56,7 +56,11 @@ body.v-study main{display:flex;flex-direction:column;justify-content:safe center
 .row{display:flex;gap:6px}.row button{padding:14px 2px}
 .g1{background:color-mix(in srgb,var(--c1) 25%,transparent);border-color:var(--c1)}.g2{background:color-mix(in srgb,var(--c2) 25%,transparent);border-color:var(--c2)}.g3{background:color-mix(in srgb,var(--c3) 25%,transparent);border-color:var(--c3)}.g4{background:color-mix(in srgb,var(--c4) 25%,transparent);border-color:var(--c4)}
 .card{border:1px solid #8886;border-radius:16px;padding:20px;margin:12px 0;text-align:center;overflow-wrap:anywhere}
-.cloze{color:var(--rc)}
+.cloze{color:var(--rc)}[hidden]{display:none!important}
+.card{overflow-x:auto}.card table th,.card table td{text-align:center;white-space:normal;border:1px solid #8886;padding:4px 10px}
+#grid{display:grid;gap:4px;overflow-x:auto;margin-top:8px}#grid textarea{min-width:0;margin:0;text-align:center}#grid .th{font-weight:700}
+.tools .btn.main{order:-1;width:100%;padding:12px}
+.kinds button.on{background:color-mix(in srgb,var(--rc) 25%,transparent);font-weight:700}
 .opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
 .tools{display:flex;flex-wrap:wrap;gap:6px}.tools button,.tools .btn{width:auto;margin:0;padding:8px 12px}.item{text-align:left}
 .dlg{display:flex;flex-direction:column;width:min(580px,92vw);height:min(480px,85dvh);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid #8886;background:var(--bg);color:var(--ink);margin-top:var(--top)}

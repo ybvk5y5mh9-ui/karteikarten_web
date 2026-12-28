@@ -331,13 +331,13 @@ function settings(msg = '') {
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst. Nach „Falsch“ muss die Karte 2× hintereinander richtig sein. Lange Pausen gibt es erst, wenn sie an zwei verschiedenen Tagen richtig war.</p>
   <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Falsch“ kommt gleich wieder, sonst erst am nächsten Tag oder später. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
-  <p><b>Bilder:</b> Beim Schreiben erst in Frage oder Antwort tippen, dann „+ Bild“.</p>
+  <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ (Überschrift, Bild, Antwort) oder „Lückentext“ wählen. „Tabelle“ fügt eine Tabelle ein, auch mit Vorlage für Wahrheitstabellen.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
   <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen, neue Themen und Löschen.</p>
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.25</small></p>`;
+  <p><small>Version 0.27</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -363,74 +363,197 @@ async function importFile(file) {
   } catch (e) { home(e.message); }
 }
 
-// Karten-HTML zurück in bearbeitbaren Text; Bilder werden zu Platzhaltern [Bild 1]
-function toText(html, images) {
-  const s = html.replace(/<img[^>]*>/g, tag => `[Bild ${images.push(tag)}]`)
+// Karten-HTML zurück in bearbeitbaren Text; Bilder und Tabellen werden zu Platzhaltern [Bild 1], [Tabelle 1]
+function toText(html, images, tables = []) {
+  const s = html.replace(/<table[\s\S]*?<\/table>/g, table => `[Tabelle ${tables.push(table)}]`).replace(/<img[^>]*>/g, tag => `[Bild ${images.push(tag)}]`)
     .replace(/\\\[|\\\]/g, '$$$$').replace(/\\\(|\\\)/g, '$$')
     .replace(/<br\s*\/?>|<\/(div|p|li)>/g, '\n').replace(/<hr[^>]*>/g, '\n');
   return new DOMParser().parseFromString(s, 'text/html').body.textContent.trim();
 }
 
+// Drei Kartenarten: normal, Bild (mit Überschrift) und Lückentext. Aus jeder [[Lücke]] wird eine eigene Karte.
+const KINDS = [['', 'Normal'], ['img', 'Bild'], ['cloze', 'Lückentext']];
+const GAP = /\[\[([\s\S]+?)\]\]/g;
+// alle Karten, die aus demselben Lückentext entstanden sind
+const siblings = c => c.kind === 'cloze' ? cards.filter(x => x.id.startsWith(c.id.replace(/\d+$/, ''))) : [c];
+
 function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück zur Karte)
   panel = true;
   view('form');
-  const images = [];
-  const answer = card && (card.back.startsWith(card.front) ? card.back.slice(card.front.length).replace(/^\s*<hr[^>]*>/, '') : card.back);
-  const oldQ = card ? toText(card.front, images) : '', oldA = card ? toText(answer, images) : '';
-  const html = text => toHtml(text).replace(/\[Bild (\d+)\]/g, (m, n) => images[n - 1] || m);
+  const images = [], tables = [];
+  let kind = card?.kind || '', pictureName = card?.img || '', oldQ = '', oldA = '';
+  if (kind) toText(card.back, images, tables);
+  if (kind === 'cloze') { oldQ = card.src; oldA = card.extra; }
+  else if (card) {
+    const answer = card.back.startsWith(card.front) ? card.back.slice(card.front.length).replace(/^\s*<hr[^>]*>/, '') : card.back;
+    oldQ = kind === 'img' ? card.title : toText(card.front, images, tables);
+    oldA = toText(answer, images, tables);
+  }
+  const html = text => toHtml(text).replace(/\[Tabelle (\d+)\]/g, (m, n) => tables[n - 1] || m).replace(/\[Bild (\d+)\]/g, (m, n) => images[n - 1] || m);
   const done = () => back ? back() : card ? list() : home();
-  let deck = card?.deck || target_;
+  let deck = card?.deck || target_, tableChanged = false;  // geänderte Tabelle: der Platzhalter im Text bleibt gleich
   app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2>
   <div class="opt"><span id="where"></span><button class="back" id="change">Ändern</button></div>
-  <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}<label class="btn">+ Bild<input type="file" id="pic" accept="image/*" hidden></label></div>
-  <textarea id="f" rows="3" placeholder="Eine Frage" autocapitalize="off" autocorrect="off"></textarea>
-  <textarea id="b" rows="4" placeholder="Antwort" autocapitalize="off" autocorrect="off"></textarea>
-  <small>Formeln zwischen $ … $ (im Text) oder $$ … $$ (eigene Zeile)${card ? '. Beim Speichern geht besondere Formatierung (z. B. fett, Tabellen) verloren.' : ''}</small>
+  ${card ? '' : `<div class="row kinds">${KINDS.map(([v, n]) => `<button data-kind="${v}">${n}</button>`).join('')}</div>`}
+  <textarea id="t" rows="1" placeholder="Überschrift" autocapitalize="off" autocorrect="off"></textarea>
+  <div class="tools"><button id="gap">Lücke</button><button id="tab">Tabelle</button>${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}<label class="btn"><span id="piclabel"></span><input type="file" id="pic" accept="image/*" hidden></label></div>
+  <textarea id="f" autocapitalize="off" autocorrect="off"></textarea>
+  <textarea id="b" rows="4" autocapitalize="off" autocorrect="off"></textarea>
+  <small id="hint"></small>
   <div class="card" id="preview"></div>
   <button class="primary" id="ok">Speichern</button>${card ? '<button id="del">Karte löschen</button>' : ''}`;
   const showDeck = () => where.textContent = 'In: ' + label(deck);
   showDeck();
   change.onclick = async () => { const d = await chooseDeck(deck); if (d) { deck = d; showDeck(); library(); } };
-  if (card) {
-    f.value = oldQ; b.value = oldA;
-  }
-  let target = f;
+  if (kind === 'img') t.value = oldQ; else f.value = oldQ;
+  b.value = oldA;
+
+  // Karteninhalt aus den Feldern: eine Karte, beim Lückentext eine je Lücke
+  const build = () => {
+    if (kind === 'cloze') {
+      const text = html(f.value), extra = b.value.trim() ? '<br><br>' + html(b.value) : '';
+      return [...text.matchAll(GAP)].map((_, gap) => {
+        const side = open => { let i = 0; return text.replace(GAP, (__, word) => i++ !== gap ? word : `<b class="cloze">${open ? word : '[…]'}</b>`); };
+        return { front: side(false), back: side(true) + extra };
+      });
+    }
+    const front = kind === 'img' ? (t.value.trim() ? `<b>${html(t.value.trim())}</b><br>` : '') + (pictureName ? `<img src="${pictureName}">` : '') : html(f.value);
+    return [{ front, back: front + '<hr>' + html(b.value) }];
+  };
+  let target;
   const update = () => {
-    preview.innerHTML = clean(html(f.value) + '<hr>' + html(b.value)) + (window.MathJax?.typesetPromise ? '' : '<p><small>Formeldarstellung noch nicht geladen (Internet nötig).</small></p>');
+    const first = build()[0];
+    const content = !first ? '' : kind === 'cloze' ? first.front + '<hr>' + first.back : first.back;
+    preview.innerHTML = clean(content) + (window.MathJax?.typesetPromise ? '' : '<p><small>Formeldarstellung noch nicht geladen (Internet nötig).</small></p>');
     typeset();
   };
-  [f, b].forEach(el => { el.onfocus = () => target = el; el.oninput = update; });
+  const setKind = k => {
+    kind = k;
+    t.hidden = k !== 'img'; f.hidden = k === 'img'; gap.hidden = k !== 'cloze';
+    f.rows = k === 'cloze' ? 4 : 3;
+    f.placeholder = k === 'cloze' ? 'Ganzer Satz' : 'Eine Frage';
+    b.placeholder = k === 'cloze' ? 'Zusatz nach dem Aufdecken (freiwillig)' : 'Antwort';
+    piclabel.textContent = k !== 'img' ? '+ Bild' : pictureName ? 'Anderes Bild' : 'Bild wählen';
+    hint.textContent = (k === 'cloze' ? 'Wort markieren und „Lücke“ tippen. Jede Lücke wird eine eigene Karte. Bei Formeln die ganze Formel samt $ markieren. '
+      : 'Formeln zwischen $ … $ (im Text) oder $$ … $$ (eigene Zeile). ') + 'Tabelle ändern: in [Tabelle 1] tippen, dann „Tabelle“. ' + (card && !k ? 'Beim Speichern geht besondere Formatierung (z. B. fett) verloren.' : '');
+    pic.parentElement.classList.toggle('main', k === 'img');  // beim Bildtyp ist das Bild die Hauptsache: oben und breit
+    target = k === 'img' ? b : f;
+    app.querySelectorAll('[data-kind]').forEach(x => x.classList.toggle('on', x.dataset.kind === k));
+    update();
+  };
+  app.querySelectorAll('[data-kind]').forEach(btn => btn.onclick = () => setKind(btn.dataset.kind));
+  [t, f, b].forEach(el => { el.onfocus = () => target = el; el.oninput = update; });
+  t.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
   app.querySelectorAll('[data-s]').forEach(btn => btn.onclick = () => insert(target, SNIPPETS[btn.dataset.s][1]));
+  gap.onclick = () => insert(f, '[[|]]');
+  // Steht der Cursor in [Tabelle n], wird diese Tabelle geändert, sonst eine neue eingefügt
+  tab.onclick = async () => {
+    const el = target, at = el.selectionStart;
+    const hit = [...el.value.matchAll(/\[Tabelle (\d+)\]/g)].find(m => at >= m.index && at <= m.index + m[0].length);
+    const n = hit ? +hit[1] : 0;
+    const old = n && tables[n - 1] && [...new DOMParser().parseFromString(tables[n - 1], 'text/html').querySelectorAll('tr')]
+      .map(tr => [...tr.cells].map(cell => toText(cell.innerHTML, images)));
+    const grid = await editTable(old || null);
+    if (!grid) return;
+    const table = `<table>${grid.map((row, r) => `<tr>${row.map(v => r ? `<td>${html(v)}</td>` : `<th>${html(v)}</th>`).join('')}</tr>`).join('')}</table>`;
+    if (old) { tables[n - 1] = table; tableChanged = true; update(); }
+    else insert(el, `[Tabelle ${tables.push(table)}]`);
+  };
   pic.onchange = async () => {
     const file = pic.files[0];
     pic.value = '';
     if (!file) return;
     try {
       const name = await addImage(file);
-      images.push(`<img src="${name}">`);
-      insert(target, `[Bild ${images.length}]`);
+      if (kind === 'img') { pictureName = name; setKind(kind); }
+      else { images.push(`<img src="${name}">`); insert(target, `[Bild ${images.length}]`); }
     } catch { await ask('Dieses Bild konnte nicht gelesen werden.'); }
   };
-  update();
+  setKind(kind);
   up.onclick = done;
   if (card) del.onclick = async () => {
-    if (!await ask('Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
-    await remove([card.id]);
+    const group = siblings(card);
+    if (!await ask(group.length > 1 ? `Alle ${group.length} Karten dieses Lückentexts mit Lernstand löschen?` : 'Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
+    await remove(group.map(c => c.id));
     await load(); library(); done();
   };
   ok.onclick = async () => {
-    if (!f.value.trim() || !b.value.trim()) return;
+    const parts = build();
+    const missing = kind === 'cloze' ? !parts.length && 'Markiere mindestens ein Wort und tippe „Lücke“.'
+      : kind === 'img' ? (!pictureName && 'Es fehlt noch das Bild.') || (!b.value.trim() && 'Es fehlt noch die Antwort.')
+      : (!f.value.trim() || !b.value.trim()) && 'Frage und Antwort ausfüllen.';
+    if (missing) return ask(missing);
     ok.disabled = true;  // doppeltes Tippen legt sonst zwei Karten an
-    let c = { ...card, id: card?.id || 'eigen:' + Date.now(), deck };
-    // unveränderter Text behält die ursprüngliche Formatierung
-    if (!card || f.value !== oldQ || b.value !== oldA) {
-      c.front = html(f.value); c.back = c.front + '<hr>' + html(b.value);
-    }
-    if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
-    await write('cards', [c]); await load(); library();
+    const group = card ? siblings(card) : [];
+    const base = card ? card.id.replace(/:\d+$/, '') : 'eigen:' + Date.now();
+    // beim Lückentext bleibt der Lernstand beim selben Wort, auch wenn davor eine Lücke wegfällt oder dazukommt
+    const word = c => c.back.match(/<b class="cloze">([\s\S]*?)<\/b>/)?.[1];
+    const free = new Set(group), words = parts.map(part => kind === 'cloze' && word(part));
+    const same = words.map(w => { const old = [...free].find(x => w && word(x) === w); free.delete(old); return old?.id; });
+    const taken = new Set(same);
+    const ids = parts.map((_, i) => {
+      if (kind !== 'cloze') return card?.id || base;
+      if (same[i]) return same[i];
+      let k = i; while (taken.has(`${base}:${k}`)) k++;  // nur umgeschriebenes Wort: gleiche Stelle
+      taken.add(`${base}:${k}`);
+      return `${base}:${k}`;
+    });
+    const saved = parts.map((part, i) => {
+      const id = ids[i];
+      // der Lernstand bleibt an seiner Karte
+      const c = { ...group.find(x => x.id === id), id, deck };
+      if (kind) Object.assign(c, part, { kind }, kind === 'cloze' ? { src: f.value, extra: b.value } : { title: t.value, img: pictureName });
+      // unveränderter Text behält die ursprüngliche Formatierung
+      else if (!card || tableChanged || f.value !== oldQ || b.value !== oldA) Object.assign(c, part);
+      if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
+      return c;
+    });
+    await write('cards', saved);
+    await remove(group.map(x => x.id).filter(id => !saved.some(c => c.id === id)));  // weggefallene Lücken
+    await load(); library();
     if (card) return done();
-    f.value = b.value = ''; update(); ok.disabled = false; f.focus();
+    f.value = b.value = t.value = ''; pictureName = ''; images.length = tables.length = 0; setKind(kind); ok.disabled = false; (kind === 'img' ? t : f).focus();
   };
+}
+
+// Popup zum Ausfüllen einer Tabelle; die erste Zeile ist die Kopfzeile. Liefert die Felder oder null.
+function editTable(start) {
+  return new Promise(done => {
+    const d = popup();
+    let grid = (start || [['', ''], ['', ''], ['', '']]).map(row => [...row]);
+    d.innerHTML = `<p><b>Tabelle</b></p><div class="body">
+      <div class="tools"><button type="button" data-t="r+">+ Zeile</button><button type="button" data-t="r-">− Zeile</button><button type="button" data-t="c+">+ Spalte</button><button type="button" data-t="c-">− Spalte</button></div>
+      <p class="cap">Wahrheitstabelle vorbereiten:</p><div class="tools"><button type="button" data-w="2">2 Eingänge</button><button type="button" data-w="3">3 Eingänge</button></div>
+      <div id="grid"></div></div>
+      <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Einfügen</button></div>`;
+    const box = d.querySelector('#grid'), [no, yes] = d.querySelectorAll('.row button');
+    const draw = () => {
+      box.style.gridTemplateColumns = `repeat(${grid[0].length}, minmax(56px, 1fr))`;
+      box.innerHTML = grid.map((row, r) => row.map((_, c) => `<textarea rows="1" data-r="${r}" data-c="${c}" class="${r ? '' : 'th'}" aria-label="Zeile ${r + 1}, Spalte ${c + 1}" autocapitalize="off" autocorrect="off"></textarea>`).join('')).join('');
+      box.querySelectorAll('textarea').forEach(el => {
+        el.value = grid[el.dataset.r][el.dataset.c];
+        el.oninput = () => grid[el.dataset.r][el.dataset.c] = el.value;
+        el.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+      });
+    };
+    d.querySelectorAll('[data-t]').forEach(btn => btn.onclick = () => {
+      const t = btn.dataset.t;
+      if (t === 'r+' && grid.length < 12) grid.push(grid[0].map(() => ''));
+      if (t === 'r-' && grid.length > 2) grid.pop();
+      if (t === 'c+' && grid[0].length < 6) grid.forEach(row => row.push(''));
+      if (t === 'c-' && grid[0].length > 1) grid.forEach(row => row.pop());
+      draw();
+    });
+    d.querySelectorAll('[data-w]').forEach(btn => btn.onclick = () => {
+      const n = +btn.dataset.w;
+      grid = [[...'ABC'.slice(0, n), 'Y'], ...Array.from({ length: 2 ** n }, (_, i) => [...i.toString(2).padStart(n, '0'), ''])];
+      draw();
+    });
+    const end = result => { d.close(); done(result); };
+    no.onclick = () => end(null);
+    yes.onclick = () => end(grid);
+    draw();
+  });
 }
 
 // Foto verkleinern (längste Seite 1600 Pixel) und bei den Medien ablegen
@@ -593,11 +716,11 @@ function editInStudy(card, open) {
     const now = new Map(cards.map(x => [x.id, x]));
     const fresh = list => list.filter(x => now.has(x.id)).map(x => now.get(x.id));
     queue = fresh(queue);
-    past = past.filter(p => now.has(p.card.id)).map(p => {
-      const { front, back, deck, edited, moved } = now.get(p.card.id);
-      const keep = x => x.id === card.id ? { ...x, front, back, deck, edited, moved } : now.get(x.id) || x;
-      return { card: keep(p.card), queue: p.queue.filter(x => now.has(x.id)).map(keep) };
-    });
+    const keep = x => {
+      const { s, d, last, due, log, first, streak, relearn, streakDay, ...content } = now.get(x.id);
+      return { ...x, ...content };
+    };
+    past = past.filter(p => now.has(p.card.id)).map(p => ({ card: keep(p.card), queue: p.queue.filter(x => now.has(x.id)).map(keep) }));
     show(open && now.has(card.id));
   });
 }
