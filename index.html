@@ -9,20 +9,21 @@
 <link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{color-scheme:light dark}
-body{font:17px -apple-system,sans-serif;margin:0 auto;max-width:640px;padding:calc(16px + env(safe-area-inset-top)) 16px 32px}
+body{font:17px -apple-system,sans-serif;margin:0 auto;max-width:640px;padding:calc(16px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
 button,.btn{font:inherit;display:block;width:100%;box-sizing:border-box;padding:14px;margin:8px 0;border-radius:12px;border:1px solid #8886;background:#8882;color:inherit;text-align:center}
 .primary{background:#2563eb;color:#fff;border:0}
 .row{display:flex;gap:6px}.row button{padding:12px 2px;font-size:15px}
 .card{border:1px solid #8886;border-radius:16px;padding:20px;margin:12px 0;text-align:center;overflow-wrap:anywhere}
 .card img{max-width:100%}.cloze{color:#2563eb}
 textarea,input[type=text]{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:10px}
-small{opacity:.7}.fach{margin:14px 0}.fach label{display:block;padding:5px 0}.fach .thema{padding-left:26px}.opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}select{font:inherit;padding:8px;border-radius:10px}.tools{display:flex;flex-wrap:wrap;gap:6px}.tools button{width:auto;margin:0;padding:8px 12px}label input{margin-right:6px}
+small{opacity:.7}.fach{margin:14px 0}.fach label{display:block;padding:5px 0}.fach .thema{padding-left:26px}.opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}select{font:inherit;padding:8px;border-radius:10px}nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:Canvas;border-top:1px solid #8886;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}nav button{margin:0;padding:10px 0;border:0;background:none;font-size:14px}nav .on{color:#2563eb;font-weight:600}.item{text-align:left}.bars{display:flex;gap:4px;align-items:flex-end;text-align:center}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.bars i{display:block;background:#2563eb;border-radius:4px 4px 0 0}.bars small{font-size:11px}.tools{display:flex;flex-wrap:wrap;gap:6px}.tools button{width:auto;margin:0;padding:8px 12px}label input{margin-right:6px}
 </style>
 <script>window.MathJax={startup:{typeset:false,pageReady:()=>MathJax.startup.defaultPageReady().then(()=>MathJax.typesetPromise())}}</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
 </head>
 <body>
 <main id="app">Lädt …</main>
+<nav><button data-tab="learn">Lernen</button><button data-tab="cards">Karten</button><button data-tab="stats">Statistik</button><button data-tab="opts">Einstellungen</button></nav>
 <script src="lib.js"></script>
 <script src="app.js"></script>
 </body>
