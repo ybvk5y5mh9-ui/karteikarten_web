@@ -108,17 +108,41 @@ async function newFolder(parent) {
   return full;
 }
 
-// Nur Fächer zeigen; Themen erscheinen beim ausgewählten Fach
+// Symbole
+const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+const DOWN = icon('M6 9l6 6 6-6'), UP = icon('M6 15l6-6 6 6');
+const PENCIL = icon('M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4zM14 7l3 3');
+const TRASH = icon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
+const GEAR = icon('M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6zM10.5 3h3l.5 2.5 2 1.2 2.4-.8 1.5 2.6-1.9 1.7v2.4l1.9 1.7-1.5 2.6-2.4-.8-2 1.2-.5 2.5h-3L10 18.300l-2-1.200-2.400.800-1.500-2.600 1.900-1.700v-2.400L4.100 9.500l1.500-2.600 2.400.800 2-1.200z');
+
+// Bibliothek: Reihenfolge je Zeile ist Name, Anzahl, Klapp-Pfeil, Zahnrad (nur bei der gewählten Zeile)
+const expanded = new Set();
 function library() {
-  const decks = allDecks(), rows = [['', 'Alle Karten', 0]];
-  for (const s of new Set(decks.map(subject))) {
-    rows.push([s, s, 0]);
-    if (scope && subject(scope) === s) decks.filter(d => d.startsWith(s + '::')).forEach(d => rows.push([d, topic(d), 1]));
+  const decks = allDecks();
+  const subjects = [...new Set(decks.map(subject))];
+  const topics = s => decks.filter(d => d.startsWith(s + '::'));
+  const parents = subjects.filter(s => topics(s).length);
+  const allOpen = parents.length > 0 && parents.every(s => expanded.has(s));
+  const rows = [{ key: '', name: 'Alle Karten', fold: parents.length ? allOpen : null }];
+  for (const s of subjects) {
+    rows.push({ key: s, name: s, fold: topics(s).length ? expanded.has(s) : null });
+    if (expanded.has(s)) topics(s).forEach(d => rows.push({ key: d, name: topic(d), sub: true, fold: null }));
   }
-  side.innerHTML = `<h2>Bibliothek</h2>${rows.map(([key, name, sub], i) =>
-    `<button class="${sub ? 'sub ' : ''}${key === scope ? 'on' : ''}" data-i="${i}"><span>${esc(name)}</span><small>${cards.filter(c => inside(c.deck, key)).length}</small></button>`).join('')}
-    <button id="newsub">+ Neues Fach</button>`;
-  side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.i][0]; panel = true; home(); });
+  side.innerHTML = `<h2>Bibliothek</h2>${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
+    <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
+    ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
+    ${r.key && r.key === scope ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
+  </div>`).join('')}<button id="newsub">+ Neues Fach</button>`;
+  side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => {
+    scope = rows[btn.dataset.i].key; if (scope) expanded.add(subject(scope)); panel = true; home();
+  });
+  side.querySelectorAll('[data-fold]').forEach(btn => btn.onclick = () => {
+    const r = rows[btn.dataset.fold];
+    if (!r.key) parents.forEach(s => r.fold ? expanded.delete(s) : expanded.add(s));
+    else r.fold ? expanded.delete(r.key) : expanded.add(r.key);
+    library();
+  });
+  side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { panel = true; editFolder(); });
   newsub.onclick = async () => { const n = await newFolder(); if (n) { scope = n; panel = true; home(); } };
 }
 
@@ -134,38 +158,55 @@ function home(msg = '') {
   <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
   <button id="showcards">Karten anzeigen</button>
   <button id="add">+ Neue Karte</button>
-  ${scope ? `<button id="newtopic">+ Neues Thema</button><button id="edit">${scope.includes('::') ? 'Thema' : 'Fach'} bearbeiten</button>`
+  ${scope ? '<button id="newtopic">+ Neues Thema</button>'
           : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
   up.onclick = () => { panel = false; home(); };
   go.onclick = start; add.onclick = () => form(); showcards.onclick = list;
   if (scope) {
     newtopic.onclick = async () => { const n = await newFolder(subject(scope)); if (n) { scope = n; home(); } };
-    edit.onclick = editFolder;
   } else imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+}
+
+const label = deck => deck.replace(/::/g, ' · ');
+
+async function renameFolder(path) {
+  const name = await ask(path.includes('::') ? 'Thema umbenennen' : 'Fach umbenennen', { input: true, value: path.split('::').pop(), ok: 'Speichern' });
+  if (!name) return;
+  const to = path.includes('::') ? subject(path) + '::' + name : name;
+  const move = d => inside(d, path) ? to + d.slice(path.length) : d;
+  await write('cards', cards.filter(c => inside(c.deck, path)).map(c => ({ ...c, deck: move(c.deck), moved: true })));
+  saveFolders(stored().map(move));
+  if (expanded.has(path)) expanded.add(to);
+  scope = move(scope);
+  await load(); library(); editFolder();
+}
+
+async function deleteFolder(path) {
+  const hit = cards.filter(c => inside(c.deck, path));
+  if (!await ask(`„${label(path)}“ mit ${hit.length} Karten und Lernstand endgültig löschen?`, { ok: 'Löschen' })) return;
+  await remove(hit.map(c => c.id));
+  // das Fach bleibt bestehen, wenn nur ein Thema gelöscht wird
+  saveFolders([...stored().filter(d => !inside(d, path)), ...(path.includes('::') ? [subject(path)] : [])]);
+  await load();
+  if (path !== scope) { library(); return editFolder(); }
+  scope = ''; home('Gelöscht.');
 }
 
 function editFolder() {
   view('edit');
-  const kind = scope.includes('::') ? 'Thema' : 'Fach';
-  app.innerHTML = `${backButton}<h1>${kind} bearbeiten</h1><p>${esc(scope.replace(/::/g, ' · '))}</p>
-  <button id="ren">Umbenennen</button><button id="del">${kind} löschen</button>`;
+  library();
+  const isTopic = scope.includes('::'), kind = isTopic ? 'Thema' : 'Fach';
+  const topics = isTopic ? [] : allDecks().filter(d => d.startsWith(scope + '::'));
+  app.innerHTML = `<div class="head">${backButton}<span>${kind} bearbeiten</span></div>
+  <div class="title"><h1>${esc(isTopic ? topic(scope) : scope)}</h1><button class="ico" id="ren" aria-label="Umbenennen">${PENCIL}</button></div>
+  ${topics.length ? '<h3>Themen bearbeiten</h3>' : ''}${topics.map((d, i) => `<div class="frow"><span class="name">${esc(topic(d))}</span>
+    <button class="ico" data-ren="${i}" aria-label="Umbenennen">${PENCIL}</button><button class="ico red" data-del="${i}" aria-label="Löschen">${TRASH}</button></div>`).join('')}
+  <button class="danger" id="del">${kind} löschen</button>`;
   up.onclick = () => home();
-  ren.onclick = async () => {
-    const name = await ask(`${kind} umbenennen`, { input: true, value: scope.split('::').pop(), ok: 'Speichern' });
-    if (!name) return;
-    const to = kind === 'Thema' ? subject(scope) + '::' + name : name;
-    const move = d => inScope(d) ? to + d.slice(scope.length) : d;
-    await write('cards', cards.filter(c => inScope(c.deck)).map(c => ({ ...c, deck: move(c.deck), moved: true })));
-    saveFolders(stored().map(move));
-    await load(); scope = to; home();
-  };
-  del.onclick = async () => {
-    const hit = cards.filter(c => inScope(c.deck));
-    if (!await ask(`„${scope.replace(/::/g, ' · ')}“ mit ${hit.length} Karten und Lernstand endgültig löschen?`, { ok: 'Löschen' })) return;
-    await remove(hit.map(c => c.id));
-    saveFolders(stored().filter(d => !inScope(d)));
-    await load(); scope = ''; home('Gelöscht.');
-  };
+  ren.onclick = () => renameFolder(scope);
+  del.onclick = () => deleteFolder(scope);
+  app.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => renameFolder(topics[b.dataset.ren]));
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteFolder(topics[b.dataset.del]));
 }
 
 function remove(ids) {
@@ -194,10 +235,11 @@ function settings(msg = '') {
   <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
-  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“ oder „Fach bearbeiten“.</p>
+  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen und Löschen.</p>
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
-  </details>`;
+  </details>
+  <p><small>Version 8</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -354,9 +396,9 @@ function show(open) {
   const c = queue[0];
   if (c) { panel = true; view('study'); }
   if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
-  app.innerHTML = `<small>Noch ${queue.length} · ${esc(c.deck)}</small><div class="card">${clean(open ? c.back : c.front)}</div>` +
+  app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(open ? c.back : c.front)}</div>` +
     (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
-          : '<button class="primary" id="flip">Antwort zeigen</button>') + '<button id="quit">Beenden</button>';
+          : '<button class="primary" id="flip">Antwort zeigen</button>') ;
   typeset();
   quit.onclick = () => home();
   if (!open) flip.onclick = () => show(true);
