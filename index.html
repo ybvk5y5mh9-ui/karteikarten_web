@@ -36,8 +36,8 @@ body::before{content:'';position:fixed;left:0;right:0;top:0;height:calc(var(--to
 #chart{position:fixed;right:14px;top:var(--top);width:46px;height:46px;border-radius:50%;margin:0;padding:11px;background:Canvas;z-index:2}
 #chart svg{display:block;width:100%;height:100%}
 body:not(.open) main{display:none}body.open #side,body.open #gear{display:none}
-dialog[open]{display:flex;flex-direction:column}dialog:focus{outline:none}dialog>p{margin:0 0 12px}
-dialog .body{flex:1;min-height:0;overflow-y:auto}.cap{margin:10px 0 0}dialog .row button{margin-bottom:0}
+.dlg{display:flex;flex-direction:column}.dlg>p{margin:0 0 12px}
+.dlg .body{flex:1;min-height:0;overflow-y:auto}.cap{margin:10px 0 0}.dlg .row button{margin-bottom:0}
 .dd{display:flex;justify-content:space-between;align-items:center;text-align:left;margin:4px 0}.dd svg{width:20px;height:20px;flex:none}
 .choices{border:1px solid #8886;border-radius:12px;padding:0 8px;margin-bottom:8px}.choices button{text-align:left}.choices .on{border-color:#2563eb;background:#2563eb26}
 a.btn{text-decoration:none}
@@ -60,7 +60,7 @@ body.v-study main{display:flex;flex-direction:column;justify-content:safe center
 .card img{max-width:100%}.cloze{color:#2563eb}label input{margin-right:6px}
 .opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
 .tools{display:flex;flex-wrap:wrap;gap:6px}.tools button{width:auto;margin:0;padding:8px 12px}.item{text-align:left}
-dialog{width:min(580px,92vw);height:min(480px,85dvh);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid #8886;background:Canvas;color:CanvasText;margin-top:var(--top)}
+.dlg{width:min(580px,92vw);height:min(480px,85dvh);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid #8886;background:Canvas;color:CanvasText;margin-top:var(--top)}
 body.v-stats{overflow:hidden}body.v-stats main{padding-bottom:0}
 .board{display:flex;flex-direction:column;gap:8px;height:calc(100dvh - var(--top) - 24px);text-align:center;font-size:14px}
 body.v-stats main{padding-bottom:0}.board .back{align-self:flex-start;margin:0}
@@ -70,6 +70,8 @@ body.v-stats main{padding-bottom:0}.board .back{align-self:flex-start;margin:0}
 .table{flex:1;min-height:0;overflow-y:auto;border:1px solid #8886;border-radius:12px;margin-bottom:8px}
 table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:6px 10px;border-bottom:1px solid #8884}td:last-child,th:last-child{text-align:right;white-space:nowrap}
 .meter{display:block;width:70px;height:8px;border-radius:4px;background:#8883;overflow:hidden}.meter i{display:block;height:100%}
+.veil{position:fixed;inset:0;z-index:5;overflow:auto;display:flex;justify-content:center;align-items:flex-start;background:#0002}
+.veil .dlg{flex:none;border-style:solid;border-width:1px;margin-bottom:20px}
 </style>
 <script>window.MathJax={startup:{typeset:false,pageReady:()=>MathJax.startup.defaultPageReady().then(()=>MathJax.typesetPromise())}}</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>

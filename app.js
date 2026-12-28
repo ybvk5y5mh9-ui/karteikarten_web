@@ -83,20 +83,26 @@ const allDecks = () => [...new Set([...stored(), ...cards.map(c => c.deck)])].so
 const inside = (deck, folder) => !folder || deck === folder || deck.startsWith(folder + '::');
 const inScope = deck => inside(deck, scope);
 
+// Popup als normales Element (kein <dialog>: darin kam auf dem iPad keine Eingabe an)
+function popup() {
+  const veil = document.createElement('div'), d = document.createElement('div');
+  veil.className = 'veil'; d.className = 'dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
+  veil.append(d); document.body.append(veil);
+  d.close = () => veil.remove();
+  return d;
+}
+
 // Eigener Dialog statt prompt()/confirm(): mit input = true wird ein Text abgefragt
 function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
   return new Promise(done => {
-    const d = document.createElement('dialog');
+    const d = popup();
     d.innerHTML = `<p><b>${esc(title)}</b></p><div class="body">${input ? '<input type="text" autocomplete="off">' : ''}</div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">${esc(ok)}</button></div>`;
-    document.body.append(d);
     const field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
-    const end = result => { d.close(); d.remove(); done(result); };
+    const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
     yes.onclick = () => end(input ? field.value.replace(/::/g, ' ').trim() || null : true);
-    d.oncancel = () => end(null);
-    d.showModal();
-    if (field) { field.value = value; field.focus(); field.onkeydown = e => e.key === 'Enter' && yes.click(); }
+    if (field) { field.value = value; field.onkeydown = e => e.key === 'Enter' && yes.click(); }
   });
 }
 
@@ -111,13 +117,11 @@ async function newFolder(parent) {
 // Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen
 function chooseDeck(start) {
   return new Promise(done => {
-    const d = document.createElement('dialog');
-    d.tabIndex = -1; d.setAttribute('autofocus', '');
+    const d = popup();
     d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p><div class="body">
       <p class="cap">Fach</p><div></div><input type="text" placeholder="Name des neuen Fachs" autocomplete="off" hidden>
       <p class="cap">Thema</p><div></div><input type="text" placeholder="Name des neuen Themas" autocomplete="off" hidden></div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Weiter</button></div>`;
-    document.body.append(d);
     const [subBox, topBox] = d.querySelectorAll('.body > div'), [newSub, newTop] = d.querySelectorAll('input'), [no, yes] = d.querySelectorAll('.row button');
     const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
     const subjects = [...new Set(allDecks().map(subject))];
@@ -135,7 +139,6 @@ function chooseDeck(start) {
           const v = lists[id][btn.dataset.v][0];
           if (id === 'sub') { sub = v; top = ''; } else top = v;
           open = ''; draw();
-          if (v === NEW) input.focus();
         });
       }
       newSub.hidden = sub !== NEW; newTop.hidden = top !== NEW;
@@ -143,9 +146,8 @@ function chooseDeck(start) {
     };
     const check = () => { yes.disabled = (sub === NEW && !newSub.value.trim()) || (top === NEW && !newTop.value.trim()); };
     newSub.oninput = newTop.oninput = check;
-    const end = result => { d.close(); d.remove(); done(result); };
+    const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
-    d.oncancel = () => end(null);
     yes.onclick = () => {
       const clean = v => v.replace(/::/g, ' ').trim();
       const s = sub === NEW ? clean(newSub.value) : sub, t = top === NEW ? clean(newTop.value) : top;
@@ -154,7 +156,6 @@ function chooseDeck(start) {
       end(deck);
     };
     draw();
-    d.showModal();
   });
 }
 async function addCard() {
@@ -295,7 +296,7 @@ function settings(msg = '') {
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
   <a class="btn" href="test.html">Tipptest öffnen</a>
-  <p><small>Version 0.12</small></p>`;
+  <p><small>Version 0.13</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
