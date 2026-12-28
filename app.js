@@ -56,13 +56,29 @@ function insert(el, snippet) {
 }
 
 // Einstellungen (pro Gerät)
-const DEFAULTS = { theme: 'system', perDay: 20, size: 17, why: true };
+// Presets: Knopfstil, Fensterrahmen und Farben gehören zusammen (Aussehen steht in index.html)
+const PRESETS = [[1, 'Sonnenstreifen'], [2, 'Sternenfeld'], [4, 'Orbit'], [5, 'Kante'], [7, 'Kapsel']];
+const bar = (style, color) => `<i style="${style};background:var(--${color})"></i>`;
+const FRAMES = {
+  1: '<i style="left:-7px;bottom:26px;width:9px;height:52px;background:var(--btn);border:2px solid var(--line)"></i>' + bar('right:8px;top:8px;width:9px;height:9px', 'line'),
+  2: bar('left:14px;top:6px;width:60px;height:7px', 'line') + bar('left:86px;top:6px;width:52px;height:7px', 'red') + bar('left:150px;top:6px;width:26px;height:7px', 'teal') + bar('left:188px;right:14px;top:6px;height:7px', 'line'),
+  4: '',
+  5: bar('left:14px;right:14px;top:6px;height:5px', 'teal'),
+  7: bar('left:0;right:0;top:0;height:8px;border-radius:0', 'teal') + bar('left:8px;right:8px;top:14px;height:7px', 'cream') + bar('right:8px;bottom:8px;width:8px;height:8px', 'red'),
+};
+const DEFAULTS = { theme: 'system', perDay: 20, size: 17, why: true, preset: 1 };
 let cfg = { ...DEFAULTS };
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('cfg')) }; } catch {}
+const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyCfg() {
-  document.documentElement.style.colorScheme = cfg.theme === 'system' ? 'light dark' : cfg.theme;
+  const root = document.documentElement;
+  if (!FRAMES.hasOwnProperty(cfg.preset)) cfg.preset = 1;
+  root.dataset.p = cfg.preset;
+  root.dataset.mode = cfg.theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : cfg.theme;
   document.body.style.fontSize = cfg.size + 'px';
+  frame.innerHTML = FRAMES[cfg.preset];
 }
+systemDark.addEventListener('change', applyCfg);
 
 // Stapelnamen haben die Form „Fach::Thema“ (wie in Anki)
 const subject = deck => deck.split('::')[0];
@@ -74,6 +90,12 @@ function dueCards() {
   const due = cards.filter(c => inScope(c.deck) && (c.due || 0) <= Date.now());
   const left = Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
   return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, left)];
+}
+
+// Freiwillig mehr: erst weitere neue Karten, sonst die unsichersten vorziehen
+function extraCards() {
+  const own = cards.filter(c => inScope(c.deck)), fresh = own.filter(c => !c.s);
+  return (fresh.length ? fresh : own.sort((a, z) => safety(a) - safety(z))).slice(0, cfg.perDay);
 }
 
 // Bibliothek: angelegte Ordner plus alle Stapel, in denen Karten liegen
@@ -189,7 +211,8 @@ function library() {
     <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
     ${r.key && !r.sub ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
-  </div>`).join('')}<button id="newsub">+ Neues Fach</button>`;
+  </div>`).join('')}<button id="newsub">+ Neues Fach</button>
+  <div id="bk"><button id="save">↑ Export</button><label class="btn">↓ Import<input type="file" id="res" hidden></label></div>`;
   side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => {
     scope = rows[btn.dataset.i].key; if (scope) expanded.add(subject(scope)); panel = true; home();
   });
@@ -200,6 +223,8 @@ function library() {
     library();
   });
   side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.gear].key; expanded.add(subject(scope)); panel = true; editFolder(); });
+  save.onclick = backup;
+  res.onchange = () => res.files[0] && restore(res.files[0]);
   newsub.onclick = async () => { const n = await newFolder(); if (n) { scope = n; panel = true; home(); } };
 }
 
@@ -210,15 +235,16 @@ function home(msg = '') {
   view('home');
   if (scope && !allDecks().some(d => inScope(d))) scope = '';
   library();
-  const due = dueCards().length;
+  const due = dueCards().length, extra = due ? [] : extraCards();
+  const more = extra.length ? `Weiterlernen: ${extra.length} ${extra[0].s ? 'Karten wiederholen' : 'neue Karten'}` : '';
   app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
-  <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
+  <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="showcards">Karten anzeigen</button>
   <button id="add">+ Neue Karte</button>
   ${scope ? ''
           : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
   up.onclick = () => { panel = false; home(); };
-  go.onclick = start; add.onclick = addCard; showcards.onclick = list;
+  go.onclick = () => start(due ? dueCards() : extra); add.onclick = addCard; showcards.onclick = list;
   if (!scope) imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
 }
 
@@ -280,34 +306,29 @@ function settings(msg = '') {
   const last = +localStorage.getItem('backup') || 0;
   const select = (id, label, options) => `<label class="opt">${label}<select id="${id}">${options.map(([v, n]) => `<option value="${v}" ${String(cfg[id]) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   app.innerHTML = `${backButton}<h1>Einstellungen</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  ${select('preset', 'Design', PRESETS)}
   ${select('theme', 'Darstellung', [['system', 'Wie System'], ['light', 'Hell'], ['dark', 'Dunkel']])}
   ${select('size', 'Schriftgröße', [[15, 'Klein'], [17, 'Normal'], [20, 'Groß'], [23, 'Sehr groß']])}
   ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50]])}
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
-  <h3>Sicherung</h3>
-  <button id="save">Sicherung speichern</button>
-  <label class="btn">Sicherung wiederherstellen<input type="file" id="res" accept=".json" hidden></label>
-  <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'}</small></p>
+  <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
   <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
   <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen, neue Themen und Löschen.</p>
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
-  <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
+  <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <a class="btn" href="test.html">Tipptest öffnen</a>
-  <p><small>Version 0.14</small></p>`;
+  <p><small>Version 0.17</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
     el.onchange = () => {
-      cfg[id] = id === 'theme' ? el.value : JSON.parse(el.value);
+      cfg[id] = typeof DEFAULTS[id] === 'string' ? el.value : JSON.parse(el.value);
       localStorage.setItem('cfg', JSON.stringify(cfg)); applyCfg();
     };
   }
-  save.onclick = backup;
-  res.onchange = () => res.files[0] && restore(res.files[0]);
 }
 
 async function importFile(file) {
@@ -422,12 +443,12 @@ function stats() {
   const rows = [...new Set(cards.map(c => c.deck))].sort((a, z) => a.localeCompare(z, 'de')).map(d => {
     const own = cards.filter(c => c.deck === d);
     const p = Math.round(100 * own.reduce((a, c) => a + safety(c), 0) / own.length);
-    return `<tr><td>${esc(label(d))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? '#c96f6a' : p < 70 ? '#d9a45b' : '#6fa877'}"></i></span></td><td>${p} %</td></tr>`;
+    return `<tr><td>${esc(label(d))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? 'var(--c1)' : p < 70 ? 'var(--c2)' : 'var(--c4)'}"></i></span></td><td>${p} %</td></tr>`;
   }).join('');
   app.innerHTML = `<div class="board">${backButton}
   <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streak}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
-  <div class="pies">${pie('Kartenstand', [['Neu', cards.length - seen.length, '#8c9bb0'], ['Im Aufbau', seen.filter(c => c.s < 21).length, '#d9a45b'], ['Sicher', seen.filter(c => c.s >= 21).length, '#6fa877']])}
-  ${pie('Antworten, 30 Tage', ['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, ['#c96f6a', '#d9a45b', '#a8b96a', '#6fa877'][i]]))}</div>
+  <div class="pies">${pie('Kartenstand', [['Neu', cards.length - seen.length, '#8c9bb0'], ['Im Aufbau', seen.filter(c => c.s < 21).length, 'var(--c2)'], ['Sicher', seen.filter(c => c.s >= 21).length, 'var(--c4)']])}
+  ${pie('Antworten, 30 Tage', ['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, `var(--c${i + 1})`]))}</div>
   <div class="table"><table><tr><th>Themenbereich</th><th></th><th>Sicher</th></tr>${rows}</table></div></div>`;
   up.onclick = () => home();
 }
@@ -444,11 +465,13 @@ document.addEventListener('pointerup', e => {
   const a = document.activeElement;
   if (a?.matches('textarea') && !e.target.closest('input,textarea,button,label,select,a')) a.blur();
 });
+// iOS zeigt den gedrückten Zustand (:active) nur, wenn auf Berührungen gehört wird
+document.addEventListener('touchstart', () => {}, { passive: true });
 // Zoomen abschalten (Zwei-Finger-Geste)
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
-function start() {
-  queue = dueCards();
+function start(list) {
+  queue = [...list];
   for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }  // gemischt
   show(false);
 }
@@ -484,8 +507,8 @@ async function backup() {
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); }
-    localStorage.setItem('backup', Date.now()); settings('Sicherung erstellt.');
-  } catch (e) { if (e.name !== 'AbortError') settings('Sicherung fehlgeschlagen: ' + e.message); }
+    localStorage.setItem('backup', Date.now()); home('Sicherung erstellt.');
+  } catch (e) { if (e.name !== 'AbortError') home('Sicherung fehlgeschlagen: ' + e.message); }
 }
 
 async function restore(file) {
