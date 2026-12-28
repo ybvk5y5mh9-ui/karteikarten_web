@@ -129,7 +129,7 @@ async function readApkg(buf) {
   return { cards, media };
 }
 
-// Zeitplan: FSRS-4.5 mit Standardgewichten. Note g: 1 nochmal, 2 schwer, 3 gut, 4 leicht.
+// Zeitplan: FSRS-4.5 mit Standardgewichten. Note g: 1 falsch, 2 mit Mühe, 3 sicher, 4 sehr sicher.
 const W = [0.4872, 1.4003, 3.7145, 13.8206, 5.1618, 1.2298, 0.8975, 0.031, 1.6474, 0.1367, 1.0461, 2.1072, 0.0793, 0.3246, 1.587, 0.2272, 2.8755];
 const DAY = 864e5;
 const clamp = (x, a, z) => Math.min(z, Math.max(a, x));
@@ -146,7 +146,7 @@ function schedule(card, g, now) {
       ? Math.min(card.s, W[11] * Math.pow(card.d, -W[12]) * (Math.pow(card.s + 1, W[13]) - 1) * Math.exp(W[14] * (1 - R)))
       : card.s * (1 + Math.exp(W[8]) * (11 - card.d) * Math.pow(card.s, -W[9]) * (Math.exp(W[10] * (1 - R)) - 1) * (g === 2 ? W[15] : g === 4 ? W[16] : 1));
   }
-  // „nochmal“ kommt nach 10 Minuten wieder, sonst nach gerundeter Stabilität in Tagen (90 % Behaltensziel)
+  // „falsch“ kommt nach 10 Minuten wieder, sonst nach gerundeter Stabilität in Tagen (90 % Behaltensziel)
   const due = g === 1 ? now + 10 * 60e3 : now + Math.max(1, Math.round(s)) * DAY;
   return { ...card, s, d, last: now, due };
 }

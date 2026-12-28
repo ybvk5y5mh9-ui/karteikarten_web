@@ -21,9 +21,9 @@ async function load() {
 // Kartentext aus fremden Dateien: nur harmlose Elemente behalten
 function clean(html) {
   const doc = new DOMParser().parseFromString(html.replace(/\[sound:[^\]]*\]/g, ''), 'text/html');
-  doc.querySelectorAll('script,style,iframe,object,embed,link,meta,form,base,svg,math,video,audio,source').forEach(e => e.remove());
+  doc.querySelectorAll('script,noscript,template,style,iframe,object,embed,link,meta,form,base,svg,math,video,audio,source').forEach(e => e.remove());
   doc.body.querySelectorAll('*').forEach(el => {
-    [...el.attributes].forEach(a => { if (!['src', 'class', 'style', 'alt', 'colspan', 'rowspan', 'id'].includes(a.name)) el.removeAttribute(a.name); });
+    [...el.attributes].forEach(a => { if (!['src', 'class', 'style', 'alt', 'colspan', 'rowspan'].includes(a.name)) el.removeAttribute(a.name); });
     if (/url\s*\(/i.test(el.getAttribute('style') || '')) el.removeAttribute('style');
     const src = el.getAttribute('src');
     if (src === null) return;
@@ -142,7 +142,7 @@ async function newFolder(parent) {
   return full;
 }
 
-// Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen.
+// Popup „Wohin sollen die Karten?“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen.
 // Neue Namen werden im selben Eingabefenster wie sonst abgefragt.
 function chooseDeck(start, fresh = false) {  // fresh: über „+ Neues Fach“, noch nichts vorausgewählt
   return new Promise(done => {
@@ -199,6 +199,7 @@ async function addSubject() {
 // Symbole
 const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const DOWN = icon('M6 9l6 6 6-6'), UP = icon('M6 15l6-6 6 6');
+const BACK = icon('M5 19h9a5.5 5.5 0 0 0 0-11H4M8 4L4 8l4 4');  // kommt von links, Bogen, zeigt nach links
 const PENCIL = icon('M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4zM14 7l3 3');
 const TRASH = icon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
 const GEAR = icon('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z');
@@ -336,7 +337,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.24</small></p>`;
+  <p><small>Version 0.25</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -419,6 +420,7 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
   };
   ok.onclick = async () => {
     if (!f.value.trim() || !b.value.trim()) return;
+    ok.disabled = true;  // doppeltes Tippen legt sonst zwei Karten an
     let c = { ...card, id: card?.id || 'eigen:' + Date.now(), deck };
     // unveränderter Text behält die ursprüngliche Formatierung
     if (!card || f.value !== oldQ || b.value !== oldA) {
@@ -427,7 +429,7 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
     if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
     await write('cards', [c]); await load(); library();
     if (card) return done();
-    f.value = b.value = ''; update(); f.focus();
+    f.value = b.value = ''; update(); ok.disabled = false; f.focus();
   };
 }
 
@@ -545,7 +547,7 @@ function show(open) {
   if (!c && !past.length) return home(done);
   panel = true; view('study');
   // oben: links raus, rechts vorherige Karte und Bearbeiten
-  const top = `<button class="back" id="quit">‹ Beenden</button><div id="acts">${past.length ? '<button id="prev">Vorherige</button>' : ''}${c ? `<button id="edit" aria-label="Karte bearbeiten">${PENCIL}</button>` : ''}</div>`;
+  const top = `<button class="back" id="quit">‹ Beenden</button><div id="acts">${past.length ? `<button id="prev" aria-label="Vorherige Karte">${BACK}</button>` : ''}${c ? `<button id="edit" aria-label="Karte bearbeiten">${PENCIL}</button>` : ''}</div>`;
   const wire = () => {
     quit.onclick = () => home();
     if (past.length) document.getElementById('prev').onclick = previous;

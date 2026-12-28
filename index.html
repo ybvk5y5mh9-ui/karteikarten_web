@@ -17,8 +17,7 @@ select{font:inherit;font-size:max(16px,1em);padding:8px;border-radius:10px}
 small{opacity:.7}h1{overflow-wrap:anywhere}
 main{box-sizing:border-box;max-width:680px;margin:0 auto;padding:var(--top) 16px 90px}
 .back{width:auto;margin:0 0 8px;padding:8px 14px}
-#side{box-sizing:border-box;padding:var(--top) 14px}#side h2{margin-top:56px}
-#side{padding-bottom:230px}
+#side{box-sizing:border-box;padding:var(--top) 14px 230px}#side h2{margin-top:56px}
 .frow{display:flex;align-items:center;border:1px solid #8886;background:#8882;border-radius:12px;margin:5px 0;padding-right:4px}
 .frow .name{flex:1;min-width:0;display:flex;justify-content:space-between;align-items:center;gap:8px;text-align:left;margin:0;padding:12px;border:0;background:none;overflow-wrap:anywhere}
 .ico{flex:none;width:36px;height:40px;margin:0;padding:8px 6px;border:0;background:none;box-sizing:border-box}
@@ -37,18 +36,17 @@ body::before{content:'';position:fixed;left:0;right:0;top:0;height:calc(var(--to
 #chart{position:fixed;right:14px;top:var(--top);width:46px;height:46px;border-radius:50%;margin:0;padding:11px;background:var(--bg);z-index:2}
 #chart svg{display:block;width:100%;height:100%}
 body:not(.open) main{display:none}body.open #side,body.open #gear{display:none}
-.dlg{display:flex;flex-direction:column}.dlg>p{margin:0 0 12px}
+.dlg>p{margin:0 0 12px}
 .dlg .body{flex:1;min-height:0;overflow-y:auto}.cap{margin:10px 0 0}.dlg .row button{margin-bottom:0}
 .dd{display:flex;justify-content:space-between;align-items:center;text-align:left;margin:4px 0}.dd svg{width:20px;height:20px;flex:none}
 .choices{border:1px solid #8886;border-radius:12px;padding:0 8px;margin-bottom:8px}.choices button{text-align:left}.choices .on{border-color:var(--rc);background:color-mix(in srgb,var(--rc) 25%,transparent)}
-a.btn{text-decoration:none}
 body.open main{padding-top:calc(var(--top) + 4px)}body.v-home h1{padding-right:52px}
 body.v-study #chart,body.v-stats #chart,body.v-form #chart,body.v-study #side,body.v-study #gear{display:none}
 body.v-study main{display:flex;flex-direction:column;justify-content:safe center;min-height:100dvh;padding-bottom:calc(20px + env(safe-area-inset-bottom))}
 @media(min-width:700px){
  #side,body.open #side{display:block;position:fixed;left:0;top:0;bottom:0;width:var(--w);overflow-y:auto;border-right:1px solid #8886;padding-bottom:230px}
  #side h2{margin-top:8px}
- #newsub,#bk{width:calc(var(--w) - 32px)}
+ #newsub{width:calc(var(--w) - 32px)}
  #gear,body.open #gear{display:flex;justify-content:center;width:calc(var(--w) - 32px)}
  body:not(.open) main,main{display:block;margin-left:max(var(--w),calc((100% - 680px + var(--w)) / 2));margin-right:auto;max-width:min(680px,calc(100% - var(--w)))}
  .phone{display:none}
@@ -58,11 +56,11 @@ body.v-study main{display:flex;flex-direction:column;justify-content:safe center
 .row{display:flex;gap:6px}.row button{padding:14px 2px}
 .g1{background:color-mix(in srgb,var(--c1) 25%,transparent);border-color:var(--c1)}.g2{background:color-mix(in srgb,var(--c2) 25%,transparent);border-color:var(--c2)}.g3{background:color-mix(in srgb,var(--c3) 25%,transparent);border-color:var(--c3)}.g4{background:color-mix(in srgb,var(--c4) 25%,transparent);border-color:var(--c4)}
 .card{border:1px solid #8886;border-radius:16px;padding:20px;margin:12px 0;text-align:center;overflow-wrap:anywhere}
-.card img{max-width:100%}.cloze{color:var(--rc)}label input{margin-right:6px}
+.cloze{color:var(--rc)}
 .opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
-.tools{display:flex;flex-wrap:wrap;gap:6px}.tools button{width:auto;margin:0;padding:8px 12px}.item{text-align:left}
-.dlg{width:min(580px,92vw);height:min(480px,85dvh);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid #8886;background:var(--bg);color:var(--ink);margin-top:var(--top)}
-body.v-stats{overflow:hidden}body.v-stats main{padding-bottom:0}
+.tools{display:flex;flex-wrap:wrap;gap:6px}.tools button,.tools .btn{width:auto;margin:0;padding:8px 12px}.item{text-align:left}
+.dlg{display:flex;flex-direction:column;width:min(580px,92vw);height:min(480px,85dvh);box-sizing:border-box;padding:20px;border-radius:16px;border:1px solid #8886;background:var(--bg);color:var(--ink);margin-top:var(--top)}
+body.v-stats{overflow:hidden}
 .board{display:flex;flex-direction:column;gap:8px;height:calc(100dvh - var(--top) - 24px);text-align:center;font-size:14px}
 body.v-stats main{padding-bottom:0}.board .back{align-self:flex-start;margin:0}
 .tiles,.pies{display:flex;gap:8px}.tiles div,.pies section{flex:1;border:1px solid #8886;border-radius:12px;padding:6px 4px}.tiles b{display:block;font-size:20px}
@@ -74,7 +72,6 @@ table{width:100%;border-collapse:collapse;text-align:left}td,th{padding:6px 10px
 .veil{position:fixed;inset:0;z-index:5;overflow:auto;display:flex;justify-content:center;align-items:flex-start;background:#0002}
 .veil .dlg{flex:none;border-style:solid;border-width:1px;margin-bottom:20px}
 textarea[rows="1"]{display:block;resize:none;overflow:hidden;white-space:nowrap}
-textarea[hidden]{display:none}
 #bk{position:fixed;left:16px;bottom:calc(80px + env(safe-area-inset-bottom));width:calc(100% - 32px);display:flex;border:1px solid #8886;border-radius:12px;background:var(--bg);z-index:2;overflow:hidden;box-sizing:border-box}
 @media(min-width:700px){#bk{width:calc(var(--w) - 32px)}}
 #bk .btn,#bk button{flex:1;margin:0;border:0;border-radius:0;padding:12px 4px}#bk .btn{border-left:1px solid #8886}
@@ -109,8 +106,7 @@ textarea,select{background:transparent;color:var(--ink);border:2px solid color-m
 :root[data-p="4"] #frame{border:5px solid var(--teal);border-top-width:11px}
 :root[data-p="5"] #frame{border-bottom:9px solid var(--orange)}
 .frow small{flex:none;white-space:nowrap}
-.tools .btn{width:auto;margin:0;padding:8px 12px}
-.card img{height:auto;object-fit:contain}
+.card img{max-width:100%;height:auto;object-fit:contain}
 body.v-form #preview img{max-height:30dvh}
 @media(max-width:699px){body.v-study.open main{padding-top:calc(var(--top) + 52px)}}
 </style>
@@ -121,7 +117,7 @@ body.v-form #preview img{max-height:30dvh}
 <div id="frame" aria-hidden="true"></div>
 <main id="app">Lädt …</main>
 <aside id="side"></aside>
-<button id="gear">⚙︎ Einstellungen</button>
+<button id="gear"></button>
 <button id="chart" aria-label="Statistik"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v9l6.4 6.4"/></svg></button>
 <script src="lib.js"></script>
 <script src="app.js"></script>
