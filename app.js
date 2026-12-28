@@ -55,11 +55,24 @@ function insert(el, snippet) {
   el.dispatchEvent(new Event('input'));
 }
 
-// Höchstens 20 neue Karten pro Tag, damit sich die Wiederholungen nicht stauen
+// Einstellungen (pro Gerät)
+const DEFAULTS = { theme: 'system', perDay: 20, size: 17, why: true };
+let cfg = { ...DEFAULTS };
+try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('cfg')) }; } catch {}
+function applyCfg() {
+  document.documentElement.style.colorScheme = cfg.theme === 'system' ? 'light dark' : cfg.theme;
+  document.body.style.fontSize = cfg.size + 'px';
+}
+
+// Stapelnamen haben die Form „Fach::Thema“ (wie in Anki)
+const subject = deck => deck.split('::')[0];
+const topic = deck => deck.split('::').slice(1).join(' · ') || 'Allgemein';
+
+// Begrenzte Zahl neuer Karten pro Tag, damit sich die Wiederholungen nicht stauen
 const today = () => new Date().toDateString();
 function dueCards() {
   const due = cards.filter(c => selected.has(c.deck) && (c.due || 0) <= Date.now());
-  const left = Math.max(0, 20 - cards.filter(c => c.first === today()).length);
+  const left = Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
   return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, left)];
 }
 
@@ -69,18 +82,62 @@ function home(msg = '') {
   const due = dueCards().length;
   const last = +localStorage.getItem('backup') || 0;
   const age = last ? Math.floor((Date.now() - last) / DAY) : null;
+  const count = list => cards.filter(c => list.includes(c.deck)).length;
+  const subjects = [...new Set(decks.map(subject))];
   app.innerHTML = `<h1>Karten</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
-  ${decks.map((d, i) => `<p><label><input type="checkbox" data-i="${i}" ${selected.has(d) ? 'checked' : ''}>${esc(d)} <small>(${cards.filter(c => c.deck === d).length})</small></label></p>`).join('') || '<p>Noch keine Karten.</p>'}
+  ${subjects.map((s, k) => {
+    const list = decks.filter(d => subject(d) === s);
+    return `<div class="fach"><label><input type="checkbox" data-s="${k}" ${list.every(d => selected.has(d)) ? 'checked' : ''}><b>${esc(s)}</b> <small>(${count(list)})</small></label>
+    ${list.map(d => `<label class="thema"><input type="checkbox" data-i="${decks.indexOf(d)}" ${selected.has(d) ? 'checked' : ''}>${esc(topic(d))} <small>(${count([d])})</small></label>`).join('')}</div>`;
+  }).join('') || '<p>Noch keine Karten.</p>'}
   <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
   <label class="btn">Anki-Datei importieren<input type="file" id="imp" accept=".apkg,.zip" hidden></label>
   <button id="add">Eigene Karte schreiben</button>
+  <button id="opts">Einstellungen</button>`;
+  app.querySelectorAll('[data-i]').forEach(box => box.onchange = () => { box.checked ? selected.add(decks[box.dataset.i]) : selected.delete(decks[box.dataset.i]); home(); });
+  app.querySelectorAll('[data-s]').forEach(box => box.onchange = () => {
+    decks.filter(d => subject(d) === subjects[box.dataset.s]).forEach(d => box.checked ? selected.add(d) : selected.delete(d)); home();
+  });
+  go.onclick = start; add.onclick = () => form(); opts.onclick = () => settings();
+  imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+}
+
+function settings(msg = '') {
+  const decks = [...new Set(cards.map(c => c.deck))].sort();
+  const last = +localStorage.getItem('backup') || 0;
+  const select = (id, label, options) => `<label class="opt">${label}<select id="${id}">${options.map(([v, n]) => `<option value="${v}" ${String(cfg[id]) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
+  app.innerHTML = `<h2>Einstellungen</h2>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  ${select('theme', 'Darstellung', [['system', 'Wie System'], ['light', 'Hell'], ['dark', 'Dunkel']])}
+  ${select('size', 'Schriftgröße', [[15, 'Klein'], [17, 'Normal'], [20, 'Groß'], [23, 'Sehr groß']])}
+  ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50]])}
+  ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
+  <h3>Sicherung</h3>
   <button id="save">Sicherung speichern</button>
   <label class="btn">Sicherung wiederherstellen<input type="file" id="res" accept=".json" hidden></label>
-  <p><small>${age === null ? 'Noch keine Sicherung.' : `Letzte Sicherung vor ${age} Tagen.`}</small></p>`;
-  app.querySelectorAll('[data-i]').forEach(box => box.onchange = () => { box.checked ? selected.add(decks[box.dataset.i]) : selected.delete(decks[box.dataset.i]); home(); });
-  go.onclick = start; add.onclick = () => form(); save.onclick = backup;
-  imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+  <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'}</small></p>
+  <h3>Stapel löschen</h3>
+  ${decks.map((d, i) => `<button data-del="${i}">${esc(subject(d))} – ${esc(topic(d))} löschen</button>`).join('') || '<p><small>Keine Stapel.</small></p>'}
+  <button class="primary" id="back">Zurück</button>`;
+  for (const id of Object.keys(DEFAULTS)) {
+    const el = document.getElementById(id);
+    el.onchange = () => {
+      cfg[id] = id === 'theme' ? el.value : JSON.parse(el.value);
+      localStorage.setItem('cfg', JSON.stringify(cfg)); applyCfg();
+    };
+  }
+  save.onclick = backup;
   res.onchange = () => res.files[0] && restore(res.files[0]);
+  back.onclick = () => { selected = null; home(); };
+  app.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
+    const deck = decks[btn.dataset.del];
+    if (!confirm(`„${deck}“ mit Lernstand endgültig löschen?`)) return;
+    await new Promise((ok, no) => {
+      const t = db.transaction('cards', 'readwrite');
+      cards.filter(c => c.deck === deck).forEach(c => t.objectStore('cards').delete(c.id));
+      t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
+    });
+    await load(); selected = null; settings('Stapel gelöscht.');
+  });
 }
 
 async function importFile(file) {
@@ -95,7 +152,8 @@ async function importFile(file) {
 }
 
 function form() {
-  app.innerHTML = `<h2>Neue Karte</h2><input type="text" id="deck" placeholder="Stapel" value="Eigene Karten">
+  app.innerHTML = `<h2>Neue Karte</h2><input type="text" id="fach" list="faecher" placeholder="Fach, z. B. MKL"><datalist id="faecher">${[...new Set(cards.map(c => subject(c.deck)))].map(s => `<option value="${esc(s)}">`).join('')}</datalist>
+  <input type="text" id="thema" placeholder="Thema (optional)">
   <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}</div>
   <textarea id="f" rows="3" placeholder="Eine Frage" autocapitalize="off" autocorrect="off"></textarea>
   <textarea id="b" rows="4" placeholder="Antwort" autocapitalize="off" autocorrect="off"></textarea>
@@ -114,7 +172,7 @@ function form() {
   ok.onclick = async () => {
     if (!f.value.trim() || !b.value.trim()) return;
     const q = toHtml(f.value);
-    const c = { id: 'eigen:' + Date.now(), deck: deck.value.trim() || 'Eigene Karten', front: q, back: q + '<hr>' + toHtml(b.value) };
+    const c = { id: 'eigen:' + Date.now(), deck: (fach.value.trim() || 'Eigene Karten') + (thema.value.trim() ? '::' + thema.value.trim() : ''), front: q, back: q + '<hr>' + toHtml(b.value) };
     await write('cards', [c]); cards.push(c); f.value = b.value = ''; update(); f.focus();
   };
 }
@@ -130,7 +188,7 @@ function show(open) {
   if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
   const label = g => { const ms = schedule(c, g, Date.now()).due - Date.now(); return ms < DAY ? '10 min' : Math.round(ms / DAY) + ' T'; };
   app.innerHTML = `<small>Noch ${queue.length} · ${esc(c.deck)}</small><div class="card">${clean(open ? c.back : c.front)}</div>` +
-    (open ? `<p><small>Kurz für dich: Warum stimmt das?</small></p><div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button data-g="${i + 1}">${n}<br><small>${label(i + 1)}</small></button>`).join('')}</div>`
+    (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button data-g="${i + 1}">${n}<br><small>${label(i + 1)}</small></button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') + '<button id="quit">Beenden</button>';
   typeset();
   quit.onclick = () => home();
@@ -155,8 +213,8 @@ async function backup() {
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); }
-    localStorage.setItem('backup', Date.now()); home('Sicherung erstellt.');
-  } catch (e) { if (e.name !== 'AbortError') home('Sicherung fehlgeschlagen: ' + e.message); }
+    localStorage.setItem('backup', Date.now()); settings('Sicherung erstellt.');
+  } catch (e) { if (e.name !== 'AbortError') settings('Sicherung fehlgeschlagen: ' + e.message); }
 }
 
 async function restore(file) {
@@ -170,6 +228,7 @@ async function restore(file) {
 }
 
 (async () => {
+  applyCfg();
   const open = indexedDB.open('karten', 1);
   open.onupgradeneeded = () => { open.result.createObjectStore('cards', { keyPath: 'id' }); open.result.createObjectStore('media', { keyPath: 'name' }); };
   db = await req(open);
