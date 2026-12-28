@@ -87,6 +87,20 @@ const topic = deck => deck.split('::').slice(1).join(': ') || 'Allgemein';
 
 // Begrenzte Zahl neuer Karten pro Tag, damit sich die Wiederholungen nicht stauen
 const today = () => new Date().toDateString();
+// Dino-Serie: Tage in Folge mit mindestens einer bewerteten Karte
+const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return d.toDateString(); };
+const streakData = () => { try { return JSON.parse(localStorage.getItem('streak')) || {}; } catch { return {}; } };
+function countDay() {
+  const s = streakData();
+  if (s.day !== today()) localStorage.setItem('streak', JSON.stringify({ n: s.day === yesterday() ? s.n + 1 : 1, day: today() }));
+}
+function flame() {
+  const { n, day } = streakData();
+  if (day === today()) return `<p class="flame">🦖 <b>${n}</b> · heute erledigt</p>`;
+  if (day === yesterday()) return `<p class="flame">⌛ <b>${n}</b> · heute noch lernen, sonst läuft dein Dino weg</p>`;
+  return '';
+}
+
 function dueCards() {
   const due = cards.filter(c => inScope(c.deck) && (c.due || 0) <= Date.now());
   const left = Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
@@ -219,7 +233,7 @@ function library() {
     rows.push({ key: s, name: s, fold: topics(s).length ? expanded.has(s) : null });
     if (expanded.has(s)) topics(s).forEach(d => rows.push({ key: d, name: topic(d), sub: true, fold: null }));
   }
-  side.innerHTML = `<h2>Bibliothek</h2>${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
+  side.innerHTML = `<h2>Bibliothek</h2>${flame()}${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
     <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
     ${r.key && !r.sub ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
@@ -249,7 +263,7 @@ function home(msg = '') {
   library();
   const due = dueCards().length, extra = due ? [] : extraCards();
   const more = extra.length ? `Weiterlernen: alle ${extra.length} Karten` : '';
-  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${flame()}${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
@@ -333,9 +347,10 @@ function settings(msg = '') {
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
   <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ oder „Lückentext“ wählen.</p>
   <p><b>Formeln:</b> Formeln zwischen <code>$ … $</code> (im Text) oder <code>$$ … $$</code> (eigene Zeile) schreiben. Ohne sie werden Brüche, Wurzeln und Indizes nicht korrekt dargestellt, sondern als Text mit Befehlen wie <code>\\frac</code> angezeigt. Die Knöpfe über dem Eingabefeld helfen beim Schreiben.</p>
+  <p><b>Dino:</b> Jeder Tag, an dem du mindestens eine Karte bewertest, zählt. Lässt du einen Tag aus, beginnt der Dino von vorn.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
   </details>
-  <p><small>Version 1.0 · 28.12.2026</small></p>`;
+  <p><small>Version 1.1 · 28.12.2026</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -719,6 +734,7 @@ function show(open) {
     next.log = [...(c.log || []), [next.last, g]];
     if (!c.s) next.first = today();
     await write('cards', [next]);
+    countDay();
     cards[cards.findIndex(x => x.id === c.id)] = next;
     past.push({ card: c, queue: [...queue] });
     queue.shift(); if (next.relearn) queue.splice(Math.min(g === 1 ? 5 : 8, queue.length), 0, next);  // noch nicht 2× richtig: kommt wieder
@@ -755,7 +771,7 @@ const toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += 
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
 async function backup() {
-  const json = JSON.stringify({ app: 'karten', folders: stored(), cards, media: [...media.values()].map(m => ({ ...m, data: toB64(m.data) })) });
+  const json = JSON.stringify({ app: 'karten', folders: stored(), streak: streakData(), cards, media: [...media.values()].map(m => ({ ...m, data: toB64(m.data) })) });
   const file = new File([json], `karten-sicherung-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
   try {
     if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
@@ -778,6 +794,8 @@ async function restore(file) {
     await write('media', files);
     await write('cards', d.cards);
     saveFolders([...stored(), ...(d.folders || [])]);
+    // die Serie mit dem jüngeren Lerntag gewinnt
+    if (Date.parse(d.streak?.day) > (Date.parse(streakData().day) || 0)) localStorage.setItem('streak', JSON.stringify({ n: +d.streak.n || 1, day: d.streak.day }));
     await load(); scope = ''; home(`${d.cards.length} Karten wiederhergestellt.`);
   } catch (e) { home(explain(e)); }
 }
@@ -790,4 +808,6 @@ async function restore(file) {
   navigator.storage?.persist?.();
   navigator.serviceWorker?.register('sw.js');
   await load(); home();
+  // am nächsten Tag den Dino neu zeichnen, wenn die App wieder nach vorn kommt
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('v-home')) home(); });
 })().catch(e => app.textContent = 'Fehler: ' + e.message);
