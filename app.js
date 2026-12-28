@@ -336,7 +336,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.23</small></p>`;
+  <p><small>Version 0.24</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -370,14 +370,14 @@ function toText(html, images) {
   return new DOMParser().parseFromString(s, 'text/html').body.textContent.trim();
 }
 
-function form(card, target_) {
+function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück zur Karte)
   panel = true;
   view('form');
   const images = [];
   const answer = card && (card.back.startsWith(card.front) ? card.back.slice(card.front.length).replace(/^\s*<hr[^>]*>/, '') : card.back);
   const oldQ = card ? toText(card.front, images) : '', oldA = card ? toText(answer, images) : '';
   const html = text => toHtml(text).replace(/\[Bild (\d+)\]/g, (m, n) => images[n - 1] || m);
-  const done = () => card ? list() : home();
+  const done = () => back ? back() : card ? list() : home();
   let deck = card?.deck || target_;
   app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2>
   <div class="opt"><span id="where"></span><button class="back" id="change">Ändern</button></div>
@@ -415,7 +415,7 @@ function form(card, target_) {
   if (card) del.onclick = async () => {
     if (!await ask('Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
     await remove([card.id]);
-    await load(); library(); list();
+    await load(); library(); done();
   };
   ok.onclick = async () => {
     if (!f.value.trim() || !b.value.trim()) return;
@@ -426,7 +426,7 @@ function form(card, target_) {
     }
     if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
     await write('cards', [c]); await load(); library();
-    if (card) return list();
+    if (card) return done();
     f.value = b.value = ''; update(); f.focus();
   };
 }
@@ -515,7 +515,9 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 // Zoomen abschalten (Zwei-Finger-Geste)
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
+let past = [];  // bewertete Karten dieser Runde, für „Vorherige“
 function start(list) {
+  past = [];
   queue = [...list];
   for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }  // gemischt
   flipped.clear();
@@ -539,16 +541,26 @@ window.addEventListener('resize', fitImages);
 
 function show(open) {
   const c = queue[0];
-  if (c) { panel = true; view('study'); }
-  if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
-  app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(!flipped.has(c.id) ? (open ? c.back : c.front) : answerOf(c) + (open ? '<hr>' + c.front : ''))}</div>` +
+  const done = 'Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.');
+  if (!c && !past.length) return home(done);
+  panel = true; view('study');
+  // oben: links raus, rechts vorherige Karte und Bearbeiten
+  const top = `<button class="back" id="quit">‹ Beenden</button><div id="acts">${past.length ? '<button id="prev">Vorherige</button>' : ''}${c ? `<button id="edit" aria-label="Karte bearbeiten">${PENCIL}</button>` : ''}</div>`;
+  const wire = () => {
+    quit.onclick = () => home();
+    if (past.length) document.getElementById('prev').onclick = previous;
+  };
+  // nach der letzten Karte noch hier bleiben, damit man sich korrigieren kann
+  if (!c) { app.innerHTML = `${top}<p><b>${done}</b></p>`; return wire(); }
+  app.innerHTML = `${top}<small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(!flipped.has(c.id) ? (open ? c.back : c.front) : answerOf(c) + (open ? '<hr>' + c.front : ''))}</div>` +
     (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Falsch', 'Mit Mühe', 'Sicher', 'Sehr sicher'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') ;
   window.scrollTo(0, 0);
   app.querySelectorAll('.card img').forEach(i => i.onload = fitImages);
   fitImages();
   typeset()?.then(fitImages);
-  quit.onclick = () => home();
+  wire();
+  document.getElementById('edit').onclick = () => editInStudy(c, open);
   if (!open) flip.onclick = () => show(true);
   app.querySelectorAll('[data-g]').forEach(btn => btn.onclick = async () => {
     app.querySelectorAll('[data-g]').forEach(x => x.disabled = true);
@@ -557,8 +569,34 @@ function show(open) {
     if (!c.s) next.first = today();
     await write('cards', [next]);
     cards[cards.findIndex(x => x.id === c.id)] = next;
+    past.push({ card: c, queue: [...queue] });
     queue.shift(); if (next.relearn) queue.splice(Math.min(g === 1 ? 5 : 8, queue.length), 0, next);  // noch nicht 2× richtig: kommt wieder
     show(false);
+  });
+}
+
+// Bewertung zurücknehmen: Lernstand und Reihenfolge wie vor dem Tipp
+async function previous() {
+  document.getElementById('prev').disabled = true;
+  const last = past.pop();
+  await write('cards', [last.card]);
+  cards[cards.findIndex(x => x.id === last.card.id)] = last.card;
+  queue = last.queue;
+  show(true);
+}
+
+function editInStudy(card, open) {
+  form(card, null, async () => {
+    // Änderungen in die laufende Runde übernehmen, gelöschte Karten fallen raus
+    const now = new Map(cards.map(x => [x.id, x]));
+    const fresh = list => list.filter(x => now.has(x.id)).map(x => now.get(x.id));
+    queue = fresh(queue);
+    past = past.filter(p => now.has(p.card.id)).map(p => {
+      const { front, back, deck, edited, moved } = now.get(p.card.id);
+      const keep = x => x.id === card.id ? { ...x, front, back, deck, edited, moved } : now.get(x.id) || x;
+      return { card: keep(p.card), queue: p.queue.filter(x => now.has(x.id)).map(keep) };
+    });
+    show(open && now.has(card.id));
   });
 }
 
