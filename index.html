@@ -60,6 +60,7 @@ body.v-study main{display:flex;flex-direction:column;justify-content:safe center
 .card{overflow-x:auto}.card table th,.card table td{text-align:center;white-space:normal;border:1px solid #8886;padding:4px 10px}
 #grid{display:grid;gap:4px;overflow-x:auto;margin-top:8px}#grid textarea{min-width:0;margin:0;text-align:center}#grid .th{font-weight:700}
 .tools .btn.main{order:-1;width:100%;padding:12px}
+.item{overflow-wrap:anywhere}.row button[data-g]{min-width:0;font-size:min(1em,4.6vw)}
 .kinds button.on{background:color-mix(in srgb,var(--rc) 25%,transparent);font-weight:700}
 .opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}
 .tools{display:flex;flex-wrap:wrap;gap:6px}.tools button,.tools .btn{width:auto;margin:0;padding:8px 12px}.item{text-align:left}
@@ -112,7 +113,10 @@ textarea,select{background:transparent;color:var(--ink);border:2px solid color-m
 .frow small{flex:none;white-space:nowrap}
 .card img{max-width:100%;height:auto;object-fit:contain}
 body.v-form #preview img{max-height:30dvh}
-@media(max-width:699px){body.v-study.open main{padding-top:calc(var(--top) + 52px)}}
+@media(max-width:699px),(max-height:500px){body.v-study.open main{padding-top:calc(var(--top) + 52px)}}
+body.v-study .back,#acts button{background:var(--bg)}
+/* niedriger Bildschirm (iPhone quer): die Knöpfe der Bibliothek rollen mit, statt die Fächer zu verdecken */
+@media(max-height:500px){#side #newsub,#side #bk{position:static;width:100%;margin:8px 0 0}#side,body.open #side{padding-bottom:90px}}
 </style>
 <script>window.MathJax={startup:{typeset:false,pageReady:()=>MathJax.startup.defaultPageReady().then(()=>MathJax.typesetPromise())}}</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>

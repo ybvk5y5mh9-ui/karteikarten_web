@@ -24,7 +24,8 @@ function clean(html) {
   doc.querySelectorAll('script,noscript,template,style,iframe,object,embed,link,meta,form,base,svg,math,video,audio,source').forEach(e => e.remove());
   doc.body.querySelectorAll('*').forEach(el => {
     [...el.attributes].forEach(a => { if (!['src', 'class', 'style', 'alt', 'colspan', 'rowspan'].includes(a.name)) el.removeAttribute(a.name); });
-    if (/url\s*\(/i.test(el.getAttribute('style') || '')) el.removeAttribute('style');
+    if (/position|url\s*\(|\\/i.test(el.getAttribute('style') || '')) el.removeAttribute('style');
+    if (el.hasAttribute('class')) el.classList.contains('cloze') ? el.className = 'cloze' : el.removeAttribute('class');
     const src = el.getAttribute('src');
     if (src === null) return;
     let name = src; try { name = decodeURIComponent(src); } catch {}
@@ -235,7 +236,7 @@ function library() {
   });
   side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.gear].key; expanded.add(subject(scope)); panel = true; editFolder(); });
   save.onclick = backup;
-  res.onchange = () => res.files[0] && restore(res.files[0]);
+  res.onchange = () => { const file = res.files[0]; res.value = ''; if (file) restore(file); };  // leeren, damit dieselbe Datei nochmal geht
   newsub.onclick = addSubject;
 }
 
@@ -337,7 +338,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.27</small></p>`;
+  <p><small>Version 0.28</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -348,6 +349,33 @@ function settings(msg = '') {
   }
 }
 
+// Gleicher Bildname, anderer Inhalt (z. B. „image1.png“ aus zwei Sätzen): das neue Bild bekommt einen eigenen Namen,
+// sonst würde es das vorhandene überschreiben. Der Name hängt am Inhalt, damit erneutes Importieren nichts verdoppelt.
+function keepImagesApart(files, list) {
+  const same = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+  for (const m of files) {
+    const old = media.get(m.name);
+    if (!old || same(old.data, m.data)) continue;
+    const from = m.name, dot = from.lastIndexOf('.');
+    const hash = m.data.reduce((h, v) => Math.imul(h ^ v, 16777619) >>> 0, 2166136261).toString(36);
+    m.name = `${from.slice(0, dot)}-${hash}${from.slice(dot)}`;
+    const names = [from, encodeURI(from)].map(n => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+    const src = new RegExp(`(src=["']?)(?:${names})(?=["'\\s>])`, 'g');
+    for (const c of list) {
+      for (const key of ['front', 'back']) c[key] = c[key].replace(src, (_, pre) => pre + m.name);
+      if (c.img === from) c.img = m.name;
+    }
+  }
+}
+
+// Fehlermeldungen: eigene Texte so zeigen, technische übersetzen
+const explain = e => e.name === 'QuotaExceededError' ? 'Der Speicher ist voll. Es wurde nicht alles gespeichert.'
+  : e.constructor === Error ? e.message : 'Das hat nicht geklappt. Die Datei ist vermutlich beschädigt oder unvollständig.';
+window.addEventListener('unhandledrejection', e => {
+  app.querySelectorAll('#ok,[data-g]').forEach(x => x.disabled = false);
+  ask(e.reason?.name === 'QuotaExceededError' ? explain(e.reason) : 'Das Speichern hat nicht geklappt. Bitte noch einmal versuchen.');
+});
+
 // Anki-Dateien sind ZIP-Archive und beginnen mit „PK“; so ist egal, welcher Import-Knopf benutzt wird
 const isZip = async file => (await file.slice(0, 2).text()) === 'PK';
 
@@ -357,10 +385,11 @@ async function importFile(file) {
     app.textContent = 'Importiere …';
     const data = await readApkg(await file.arrayBuffer());
     const old = new Map(cards.map(c => [c.id, c]));
+    keepImagesApart(data.media, data.cards);
     await write('media', data.media);
     await write('cards', data.cards.map(c => { const o = old.get(c.id); return o?.edited ? o : { ...o, ...c, deck: o?.moved ? o.deck : c.deck }; }));  // Lernstand bleibt erhalten
     await load(); scope = ''; home(`${data.cards.length} Karten importiert.`);
-  } catch (e) { home(e.message); }
+  } catch (e) { home(explain(e)); }
 }
 
 // Karten-HTML zurück in bearbeitbaren Text; Bilder und Tabellen werden zu Platzhaltern [Bild 1], [Tabelle 1]
@@ -373,7 +402,7 @@ function toText(html, images, tables = []) {
 
 // Drei Kartenarten: normal, Bild (mit Überschrift) und Lückentext. Aus jeder [[Lücke]] wird eine eigene Karte.
 const KINDS = [['', 'Normal'], ['img', 'Bild'], ['cloze', 'Lückentext']];
-const GAP = /\[\[([\s\S]+?)\]\]/g;
+const GAP = /\[\[([\s\S]+?)\]\](?!\])/g;
 // alle Karten, die aus demselben Lückentext entstanden sind
 const siblings = c => c.kind === 'cloze' ? cards.filter(x => x.id.startsWith(c.id.replace(/\d+$/, ''))) : [c];
 
@@ -743,11 +772,17 @@ async function restore(file) {
     if (await isZip(file)) return importFile(file);
     let d; try { d = JSON.parse(await file.text()); } catch { throw new Error('Diese Datei ist weder ein Anki-Satz (.apkg) noch eine Sicherung dieser App.'); }
     if (d.app !== 'karten') throw new Error('Das ist keine Sicherung dieser App.');
-    await write('media', d.media.map(m => ({ ...m, data: fromB64(m.data) })));
+    if (!Array.isArray(d.cards) || !Array.isArray(d.media)) throw new Error('Die Sicherung ist unvollständig.');
+    const local = new Map(cards.map(c => [c.id, c]));
+    const older = d.cards.filter(c => (local.get(c.id)?.last || 0) > (c.last || 0)).length;
+    if (older && !await ask(`Bei ${older} Karten ist der Lernstand hier neuer als in der Sicherung. Trotzdem ersetzen?`, { ok: 'Ersetzen' })) return;
+    const files = d.media.map(m => ({ ...m, data: fromB64(m.data) }));
+    keepImagesApart(files, d.cards);
+    await write('media', files);
     await write('cards', d.cards);
     saveFolders([...stored(), ...(d.folders || [])]);
     await load(); scope = ''; home(`${d.cards.length} Karten wiederhergestellt.`);
-  } catch (e) { home(e.message); }
+  } catch (e) { home(explain(e)); }
 }
 
 (async () => {
