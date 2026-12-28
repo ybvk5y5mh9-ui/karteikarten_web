@@ -96,13 +96,13 @@ function popup() {
 function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
   return new Promise(done => {
     const d = popup();
-    d.innerHTML = `<p><b>${esc(title)}</b></p><div class="body">${input ? '<input type="text" autocomplete="off">' : ''}</div>
+    d.innerHTML = `<p><b>${esc(title)}</b></p><div class="body">${input ? '<textarea rows="1" autocapitalize="off" autocorrect="off"></textarea>' : ''}</div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">${esc(ok)}</button></div>`;
-    const field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
+    const field = d.querySelector('textarea'), [no, yes] = d.querySelectorAll('button');
     const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
-    yes.onclick = () => end(input ? field.value.replace(/::/g, ' ').trim() || null : true);
-    if (field) { field.value = value; field.onkeydown = e => e.key === 'Enter' && yes.click(); }
+    yes.onclick = () => end(input ? field.value.replace(/::|\s+/g, ' ').trim() || null : true);
+    if (field) { field.value = value; field.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); yes.click(); } }; }
   });
 }
 
@@ -119,10 +119,10 @@ function chooseDeck(start) {
   return new Promise(done => {
     const d = popup();
     d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p><div class="body">
-      <p class="cap">Fach</p><div></div><input type="text" placeholder="Name des neuen Fachs" autocomplete="off" hidden>
-      <p class="cap">Thema</p><div></div><input type="text" placeholder="Name des neuen Themas" autocomplete="off" hidden></div>
+      <p class="cap">Fach</p><div></div><textarea rows="1" autocapitalize="off" autocorrect="off" placeholder="Name des neuen Fachs" hidden></textarea>
+      <p class="cap">Thema</p><div></div><textarea rows="1" autocapitalize="off" autocorrect="off" placeholder="Name des neuen Themas" hidden></textarea></div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Weiter</button></div>`;
-    const [subBox, topBox] = d.querySelectorAll('.body > div'), [newSub, newTop] = d.querySelectorAll('input'), [no, yes] = d.querySelectorAll('.row button');
+    const [subBox, topBox] = d.querySelectorAll('.body > div'), [newSub, newTop] = d.querySelectorAll('textarea'), [no, yes] = d.querySelectorAll('.row button');
     const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
     const subjects = [...new Set(allDecks().map(subject))];
     let sub = start ? subject(start) : subjects[0] || NEW, top = start?.split('::').slice(1).join('::') || '', open = '';
@@ -146,10 +146,11 @@ function chooseDeck(start) {
     };
     const check = () => { yes.disabled = (sub === NEW && !newSub.value.trim()) || (top === NEW && !newTop.value.trim()); };
     newSub.oninput = newTop.oninput = check;
+    newSub.onkeydown = newTop.onkeydown = e => e.key === 'Enter' && e.preventDefault();
     const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
     yes.onclick = () => {
-      const clean = v => v.replace(/::/g, ' ').trim();
+      const clean = v => v.replace(/::|\s+/g, ' ').trim();
       const s = sub === NEW ? clean(newSub.value) : sub, t = top === NEW ? clean(newTop.value) : top;
       const deck = t ? s + '::' + t : s;
       saveFolders([...stored(), deck]);
@@ -160,7 +161,7 @@ function chooseDeck(start) {
 }
 async function addCard() {
   const deck = await chooseDeck(scope);
-  if (deck) form(null, deck);
+  if (deck) { library(); form(null, deck); }
 }
 
 // Symbole
@@ -296,7 +297,7 @@ function settings(msg = '') {
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
   <a class="btn" href="test.html">Tipptest öffnen</a>
-  <p><small>Version 0.13</small></p>`;
+  <p><small>Version 0.14</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -347,7 +348,7 @@ function form(card, target_) {
   <button class="primary" id="ok">Speichern</button>${card ? '<button id="del">Karte löschen</button>' : ''}`;
   const showDeck = () => where.textContent = 'In: ' + label(deck);
   showDeck();
-  change.onclick = async () => { const d = await chooseDeck(deck); if (d) { deck = d; showDeck(); } };
+  change.onclick = async () => { const d = await chooseDeck(deck); if (d) { deck = d; showDeck(); library(); } };
   if (card) {
     f.value = oldQ; b.value = oldA;
   }
@@ -363,7 +364,7 @@ function form(card, target_) {
   if (card) del.onclick = async () => {
     if (!await ask('Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
     await remove([card.id]);
-    await load(); list();
+    await load(); library(); list();
   };
   ok.onclick = async () => {
     if (!f.value.trim() || !b.value.trim()) return;
@@ -373,7 +374,7 @@ function form(card, target_) {
       c.front = html(f.value); c.back = c.front + '<hr>' + html(b.value);
     }
     if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
-    await write('cards', [c]); await load();
+    await write('cards', [c]); await load(); library();
     if (card) return list();
     f.value = b.value = ''; update(); f.focus();
   };
@@ -384,7 +385,7 @@ let search = '';
 function list() {
   panel = true;
   view('cards');
-  app.innerHTML = `${backButton}<h2>${esc(scope ? label(scope) : 'Alle Karten')}</h2><input type="text" id="q" placeholder="Suchen …"><div id="hits"></div>`;
+  app.innerHTML = `${backButton}<h2>${esc(scope ? label(scope) : 'Alle Karten')}</h2><textarea id="q" rows="1" autocapitalize="off" autocorrect="off" placeholder="Suchen …"></textarea><div id="hits"></div>`;
   up.onclick = () => home();
   const all = cards.filter(c => inScope(c.deck)).map(c => ({ c, text: toText(c.front, []), deck: label(c.deck) }));
   const update = () => {
@@ -394,7 +395,7 @@ function list() {
       `<p><small>${found.length > 100 ? `100 von ${found.length} Karten. Such genauer.` : `${found.length} Karten`}</small></p>`;
     hits.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => form(found[btn.dataset.i].c));
   };
-  q.value = ''; q.oninput = update; update();
+  q.value = ''; q.oninput = update; q.onkeydown = e => e.key === 'Enter' && e.preventDefault(); update();
 }
 
 // Sicherheit einer Karte (0 bis 1): Abrufwahrscheinlichkeit, gewichtet mit der Stabilität (voll ab 21 Tagen)
@@ -441,7 +442,7 @@ chart.onclick = () => db && stats();
 // Tippen neben ein Feld schließt die Tastatur (pointerup: Wischen zum Scrollen zählt nicht)
 document.addEventListener('pointerup', e => {
   const a = document.activeElement;
-  if (a?.matches('input[type=text],textarea') && !e.target.closest('input,textarea,button,label,select,a')) a.blur();
+  if (a?.matches('textarea') && !e.target.closest('input,textarea,button,label,select,a')) a.blur();
 });
 // Zoomen abschalten (Zwei-Finger-Geste)
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
