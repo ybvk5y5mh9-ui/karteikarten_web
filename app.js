@@ -328,17 +328,14 @@ function settings(msg = '') {
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
   <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
-  <p><b>Karten holen:</b> Mit „↓ Import“ in der Bibliothek eine Anki-Datei (.apkg) oder ein Backup laden, oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
-  <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst. Nach „Falsch“ muss die Karte 2× hintereinander richtig sein. Lange Pausen gibt es erst, wenn sie an zwei verschiedenen Tagen richtig war.</p>
-  <p><b>Lernen oder Weiterlernen:</b> „Lernen“ bringt alle fälligen Wiederholungen und neue Karten bis zum Tageslimit. „Falsch“ kommt gleich wieder, sonst erst am nächsten Tag oder später. Danach bringt „Weiterlernen“ alle Karten des Bereichs.</p>
+  <p><b>Karten importieren:</b> Mit „↓ Import“ in der Bibliothek eine Anki-Datei (.apkg) oder ein Backup laden. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
+  <p><b>Lernen:</b> Beim Lernen erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
-  <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ (Überschrift, Bild, Antwort) oder „Lückentext“ wählen. „Tabelle“ fügt eine Tabelle ein, auch mit Vorlage für Wahrheitstabellen.</p>
-  <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
-  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen, neue Themen und Löschen.</p>
-  <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
-  <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
+  <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ oder „Lückentext“ wählen.</p>
+  <p><b>Formeln:</b> Formeln zwischen <code>$ … $</code> (im Text) oder <code>$$ … $$</code> (eigene Zeile) schreiben. Ohne sie werden Brüche, Wurzeln und Indizes nicht korrekt dargestellt, sondern als Text mit Befehlen wie <code>\\frac</code> angezeigt. Die Knöpfe über dem Eingabefeld helfen beim Schreiben.</p>
+  <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
   </details>
-  <p><small>Version 0.28</small></p>`;
+  <p><small>Version 1.0 · 28.12.2026</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
