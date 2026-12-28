@@ -66,7 +66,7 @@ function applyCfg() {
 
 // Stapelnamen haben die Form „Fach::Thema“ (wie in Anki)
 const subject = deck => deck.split('::')[0];
-const topic = deck => deck.split('::').slice(1).join(' · ') || 'Allgemein';
+const topic = deck => deck.split('::').slice(1).join(': ') || 'Allgemein';
 
 // Begrenzte Zahl neuer Karten pro Tag, damit sich die Wiederholungen nicht stauen
 const today = () => new Date().toDateString();
@@ -108,12 +108,58 @@ async function newFolder(parent) {
   return full;
 }
 
+// Popup „Ablegen in“: erst Fach, dann Thema; „Neu …“ steht in der jeweiligen Auswahl
+function chooseDeck(start) {
+  return new Promise(done => {
+    const d = document.createElement('dialog');
+    d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p>
+      <label>Fach<select></select></label><input type="text" placeholder="Name des neuen Fachs" autocomplete="off" hidden>
+      <label>Thema<select></select></label><input type="text" placeholder="Name des neuen Themas" autocomplete="off" hidden>
+      <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Weiter</button></div>`;
+    document.body.append(d);
+    const [sub, top] = d.querySelectorAll('select'), [newSub, newTop] = d.querySelectorAll('input'), [no, yes] = d.querySelectorAll('button');
+    const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
+    const option = (v, text, chosen) => `<option value="${esc(v)}" ${v === chosen ? 'selected' : ''}>${esc(text)}</option>`;
+    const subjects = [...new Set(allDecks().map(subject))];
+    const first = start ? subject(start) : subjects[0] || NEW;
+    sub.innerHTML = subjects.map(s => option(s, s, first)).join('') + option(NEW, '+ Neues Fach …', first);
+    const check = () => {
+      newSub.hidden = sub.value !== NEW; newTop.hidden = top.value !== NEW;
+      yes.disabled = (!newSub.hidden && !newSub.value.trim()) || (!newTop.hidden && !newTop.value.trim());
+    };
+    const fillTopics = chosen => {
+      top.innerHTML = option('', 'Ohne Thema', chosen) + allDecks().filter(x => x.startsWith(sub.value + '::')).map(x => option(x.slice(sub.value.length + 2), topic(x), chosen)).join('') + option(NEW, '+ Neues Thema …', chosen);
+      check();
+    };
+    fillTopics(start?.split('::').slice(1).join('::') || '');
+    sub.onchange = () => { fillTopics(''); if (!newSub.hidden) newSub.focus(); };
+    top.onchange = () => { check(); if (!newTop.hidden) newTop.focus(); };
+    newSub.oninput = newTop.oninput = check;
+    const end = result => { d.close(); d.remove(); done(result); };
+    no.onclick = () => end(null);
+    d.oncancel = () => end(null);
+    yes.onclick = () => {
+      const clean = v => v.replace(/::/g, ' ').trim();
+      const s = sub.value === NEW ? clean(newSub.value) : sub.value, t = top.value === NEW ? clean(newTop.value) : top.value;
+      const deck = t ? s + '::' + t : s;
+      saveFolders([...stored(), deck]);
+      end(deck);
+    };
+    d.showModal();
+  });
+}
+async function addCard() {
+  const deck = await chooseDeck(scope);
+  if (deck) form(null, deck);
+}
+
 // Symbole
 const icon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
 const DOWN = icon('M6 9l6 6 6-6'), UP = icon('M6 15l6-6 6 6');
 const PENCIL = icon('M4 20l4-1L19 8a2.1 2.1 0 0 0-3-3L5 16l-1 4zM14 7l3 3');
 const TRASH = icon('M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5');
-const GEAR = icon('M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6zM10.5 3h3l.5 2.5 2 1.2 2.4-.8 1.5 2.6-1.9 1.7v2.4l1.9 1.7-1.5 2.6-2.4-.8-2 1.2-.5 2.5h-3L10 18.300l-2-1.200-2.400.800-1.500-2.600 1.900-1.700v-2.400L4.100 9.500l1.500-2.600 2.400.800 2-1.200z');
+const GEAR = icon('M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z');
+gear.innerHTML = GEAR + 'Einstellungen';
 
 // Bibliothek: Reihenfolge je Zeile ist Name, Anzahl, Klapp-Pfeil, Zahnrad (nur bei der gewählten Zeile)
 const expanded = new Set();
@@ -131,7 +177,7 @@ function library() {
   side.innerHTML = `<h2>Bibliothek</h2>${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
     <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
-    ${r.key && r.key === scope ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
+    ${r.key ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
   </div>`).join('')}<button id="newsub">+ Neues Fach</button>`;
   side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => {
     scope = rows[btn.dataset.i].key; if (scope) expanded.add(subject(scope)); panel = true; home();
@@ -142,7 +188,7 @@ function library() {
     else r.fold ? expanded.delete(r.key) : expanded.add(r.key);
     library();
   });
-  side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { panel = true; editFolder(); });
+  side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.gear].key; expanded.add(subject(scope)); panel = true; editFolder(); });
   newsub.onclick = async () => { const n = await newFolder(); if (n) { scope = n; panel = true; home(); } };
 }
 
@@ -154,20 +200,18 @@ function home(msg = '') {
   if (scope && !allDecks().some(d => inScope(d))) scope = '';
   library();
   const due = dueCards().length;
-  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? scope.replace(/::/g, ' · ') : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
   <button id="showcards">Karten anzeigen</button>
   <button id="add">+ Neue Karte</button>
-  ${scope ? '<button id="newtopic">+ Neues Thema</button>'
+  ${scope ? ''
           : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
   up.onclick = () => { panel = false; home(); };
-  go.onclick = start; add.onclick = () => form(); showcards.onclick = list;
-  if (scope) {
-    newtopic.onclick = async () => { const n = await newFolder(subject(scope)); if (n) { scope = n; home(); } };
-  } else imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+  go.onclick = start; add.onclick = addCard; showcards.onclick = list;
+  if (!scope) imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
 }
 
-const label = deck => deck.replace(/::/g, ' · ');
+const label = deck => deck.replace(/::/g, ': ');
 
 async function renameFolder(path) {
   const name = await ask(path.includes('::') ? 'Thema umbenennen' : 'Fach umbenennen', { input: true, value: path.split('::').pop(), ok: 'Speichern' });
@@ -201,9 +245,11 @@ function editFolder() {
   <div class="title"><h1>${esc(isTopic ? topic(scope) : scope)}</h1><button class="ico" id="ren" aria-label="Umbenennen">${PENCIL}</button></div>
   ${topics.length ? '<h3>Themen bearbeiten</h3>' : ''}${topics.map((d, i) => `<div class="frow"><span class="name">${esc(topic(d))}</span>
     <button class="ico" data-ren="${i}" aria-label="Umbenennen">${PENCIL}</button><button class="ico red" data-del="${i}" aria-label="Löschen">${TRASH}</button></div>`).join('')}
+  ${isTopic ? '' : '<button id="newtopic">+ Neues Thema</button>'}
   <button class="danger" id="del">${kind} löschen</button>`;
   up.onclick = () => home();
   ren.onclick = () => renameFolder(scope);
+  if (!isTopic) newtopic.onclick = async () => { if (await newFolder(scope)) { expanded.add(scope); library(); editFolder(); } };
   del.onclick = () => deleteFolder(scope);
   app.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => renameFolder(topics[b.dataset.ren]));
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => deleteFolder(topics[b.dataset.del]));
@@ -235,11 +281,11 @@ function settings(msg = '') {
   <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
   <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
-  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen und Löschen.</p>
+  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“. Das Zahnrad neben dem Fach öffnet Umbenennen, neue Themen und Löschen.</p>
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 8</small></p>`;
+  <p><small>Version 9</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -271,7 +317,7 @@ function toText(html, images) {
   return new DOMParser().parseFromString(s, 'text/html').body.textContent.trim();
 }
 
-function form(card) {
+function form(card, target_) {
   panel = true;
   view('form');
   const images = [];
@@ -279,19 +325,18 @@ function form(card) {
   const oldQ = card ? toText(card.front, images) : '', oldA = card ? toText(answer, images) : '';
   const html = text => toHtml(text).replace(/\[Bild (\d+)\]/g, (m, n) => images[n - 1] || m);
   const done = () => card ? list() : home();
-  const current = card?.deck || scope || allDecks()[0] || 'Eigene Karten';
-  const options = chosen => [...new Set([...allDecks(), chosen])].map(d => `<option value="${esc(d)}" ${d === chosen ? 'selected' : ''}>${esc(d.replace(/::/g, ' · '))}</option>`).join('');
-  app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2><label class="opt">Ablegen in<select id="folder">${options(current)}</select></label>
-  <div class="row"><button id="ns">+ Fach</button><button id="nt">+ Thema</button></div>
+  let deck = card?.deck || target_;
+  app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2>
+  <div class="opt"><span id="where"></span><button class="back" id="change">Ändern</button></div>
   <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}</div>
   <textarea id="f" rows="3" placeholder="Eine Frage" autocapitalize="off" autocorrect="off"></textarea>
   <textarea id="b" rows="4" placeholder="Antwort" autocapitalize="off" autocorrect="off"></textarea>
   <small>Formeln zwischen $ … $ (im Text) oder $$ … $$ (eigene Zeile)${card ? '. Beim Speichern geht besondere Formatierung (z. B. fett, Tabellen) verloren.' : ''}</small>
   <div class="card" id="preview"></div>
   <button class="primary" id="ok">Speichern</button>${card ? '<button id="del">Karte löschen</button>' : ''}`;
-  const pick = n => { if (n) folder.innerHTML = options(n); };
-  ns.onclick = async () => pick(await newFolder());
-  nt.onclick = async () => pick(await newFolder(subject(folder.value)));
+  const showDeck = () => where.textContent = 'In: ' + label(deck);
+  showDeck();
+  change.onclick = async () => { const d = await chooseDeck(deck); if (d) { deck = d; showDeck(); } };
   if (card) {
     f.value = oldQ; b.value = oldA;
   }
@@ -311,7 +356,6 @@ function form(card) {
   };
   ok.onclick = async () => {
     if (!f.value.trim() || !b.value.trim()) return;
-    const deck = folder.value;
     let c = { ...card, id: card?.id || 'eigen:' + Date.now(), deck };
     // unveränderter Text behält die ursprüngliche Formatierung
     if (!card || f.value !== oldQ || b.value !== oldA) {
@@ -329,9 +373,9 @@ let search = '';
 function list() {
   panel = true;
   view('cards');
-  app.innerHTML = `${backButton}<h2>${esc(scope ? scope.replace(/::/g, ' · ') : 'Alle Karten')}</h2><input type="text" id="q" placeholder="Suchen …"><div id="hits"></div>`;
+  app.innerHTML = `${backButton}<h2>${esc(scope ? label(scope) : 'Alle Karten')}</h2><input type="text" id="q" placeholder="Suchen …"><div id="hits"></div>`;
   up.onclick = () => home();
-  const all = cards.filter(c => inScope(c.deck)).map(c => ({ c, text: toText(c.front, []), deck: c.deck.replace(/::/g, ' · ') }));
+  const all = cards.filter(c => inScope(c.deck)).map(c => ({ c, text: toText(c.front, []), deck: label(c.deck) }));
   const update = () => {
     search = q.value;
     const found = all.filter(x => x.text.toLowerCase().includes(search.toLowerCase()));
@@ -366,7 +410,7 @@ function stats() {
   const rows = [...new Set(cards.map(c => c.deck))].sort((a, z) => a.localeCompare(z, 'de')).map(d => {
     const own = cards.filter(c => c.deck === d);
     const p = Math.round(100 * own.reduce((a, c) => a + safety(c), 0) / own.length);
-    return `<tr><td>${esc(d.replace(/::/g, ' · '))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? '#c96f6a' : p < 70 ? '#d9a45b' : '#6fa877'}"></i></span></td><td>${p} %</td></tr>`;
+    return `<tr><td>${esc(label(d))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? '#c96f6a' : p < 70 ? '#d9a45b' : '#6fa877'}"></i></span></td><td>${p} %</td></tr>`;
   }).join('');
   app.innerHTML = `<div class="board">${backButton}
   <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streak}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
