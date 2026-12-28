@@ -109,6 +109,9 @@ textarea,select{background:transparent;color:var(--ink);border:2px solid color-m
 :root[data-p="5"] #frame{border-bottom:9px solid var(--orange)}
 .frow small{flex:none;white-space:nowrap}
 .tools .btn{width:auto;margin:0;padding:8px 12px}
+.card img{height:auto;object-fit:contain}
+body.v-form #preview img{max-height:30dvh}
+@media(max-width:699px){body.v-study.open main{padding-top:calc(var(--top) + 52px)}}
 </style>
 <script>window.MathJax={startup:{typeset:false,pageReady:()=>MathJax.startup.defaultPageReady().then(()=>MathJax.typesetPromise())}}</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>

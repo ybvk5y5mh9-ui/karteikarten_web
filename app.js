@@ -111,7 +111,7 @@ const allDecks = () => [...new Set([...stored(), ...cards.map(c => c.deck)])].so
 const inside = (deck, folder) => !folder || deck === folder || deck.startsWith(folder + '::');
 const inScope = deck => inside(deck, scope);
 
-// Popup als normales Element (kein <dialog>: darin kam auf dem iPad keine Eingabe an)
+// Popup als normales Element
 function popup() {
   const veil = document.createElement('div'), d = document.createElement('div');
   veil.className = 'veil'; d.className = 'dlg'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
@@ -135,52 +135,49 @@ function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
 }
 
 async function newFolder(parent) {
-  const name = await ask(parent ? `Neues Thema in „${parent}“` : 'Name des neuen Fachs', { input: true, ok: 'Anlegen' });
+  const name = await ask(parent ? `Neues Thema in „${parent}“` : 'Neues Fach', { input: true, ok: 'Anlegen' });
   if (!name) return null;
   const full = parent ? parent + '::' + name : name;
   saveFolders([...stored(), full]);
   return full;
 }
 
-// Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen
+// Popup „Ablegen in“: erst Fach, dann Thema; eigene Aufklapplisten, die beim ersten Tippen öffnen.
+// Neue Namen werden im selben Eingabefenster wie sonst abgefragt.
 function chooseDeck(start) {
   return new Promise(done => {
     const d = popup();
     d.innerHTML = `<p><b>Wohin sollen die Karten?</b></p><div class="body">
-      <p class="cap">Fach</p><div></div><textarea rows="1" autocapitalize="off" autocorrect="off" placeholder="Name des neuen Fachs" hidden></textarea>
-      <p class="cap">Thema</p><div></div><textarea rows="1" autocapitalize="off" autocorrect="off" placeholder="Name des neuen Themas" hidden></textarea></div>
+      <p class="cap">Fach</p><div></div><p class="cap">Thema</p><div></div></div>
       <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">Weiter</button></div>`;
-    const [subBox, topBox] = d.querySelectorAll('.body > div'), [newSub, newTop] = d.querySelectorAll('textarea'), [no, yes] = d.querySelectorAll('.row button');
+    const [subBox, topBox] = d.querySelectorAll('.body > div'), [no, yes] = d.querySelectorAll('.row button');
     const NEW = '::neu';  // „::“ kann in keinem Namen vorkommen
     const subjects = [...new Set(allDecks().map(subject))];
-    let sub = start ? subject(start) : subjects[0] || NEW, top = start?.split('::').slice(1).join('::') || '', open = '';
+    let sub = start ? subject(start) : subjects[0] || '', top = start?.split('::').slice(1).join('::') || '', open = '';
     const draw = () => {
+      const topics = allDecks().filter(x => x.startsWith(sub + '::')).map(x => x.slice(sub.length + 2));
       const lists = {
-        sub: [...subjects.map(s => [s, s]), [NEW, '+ Neues Fach …']],
-        top: [['', 'Ohne Thema'], ...allDecks().filter(x => x.startsWith(sub + '::')).map(x => [x.slice(sub.length + 2), topic(x)]), [NEW, '+ Neues Thema …']],
+        sub: [...new Set([...subjects, sub].filter(Boolean))].map(s => [s, s]).concat([[NEW, '+ Neues Fach …']]),
+        top: [['', 'Ohne Thema'], ...[...new Set([...topics, top].filter(Boolean))].map(t => [t, t.replace(/::/g, ': ')]), [NEW, '+ Neues Thema …']],
       };
-      for (const [id, box, value, input] of [['sub', subBox, sub, newSub], ['top', topBox, top, newTop]]) {
-        box.innerHTML = `<button type="button" class="dd" aria-expanded="${open === id}"><span>${esc(lists[id].find(o => o[0] === value)?.[1] ?? '')}</span>${open === id ? UP : DOWN}</button>` +
+      for (const [id, box, value] of [['sub', subBox, sub], ['top', topBox, top]]) {
+        box.innerHTML = `<button type="button" class="dd" aria-expanded="${open === id}"><span>${esc(lists[id].find(o => o[0] === value)?.[1] ?? 'Fach wählen')}</span>${open === id ? UP : DOWN}</button>` +
           (open === id ? `<div class="choices">${lists[id].map(([v, n], i) => `<button type="button" data-v="${i}" class="${v === value ? 'on' : ''}">${esc(n)}</button>`).join('')}</div>` : '');
         box.querySelector('.dd').onclick = () => { open = open === id ? '' : id; draw(); };
-        box.querySelectorAll('[data-v]').forEach(btn => btn.onclick = () => {
-          const v = lists[id][btn.dataset.v][0];
-          if (id === 'sub') { sub = v; top = ''; } else top = v;
-          open = ''; draw();
+        box.querySelectorAll('[data-v]').forEach(btn => btn.onclick = async () => {
+          let v = lists[id][btn.dataset.v][0];
+          open = '';
+          if (v === NEW) { draw(); v = await ask(id === 'sub' ? 'Neues Fach' : 'Neues Thema', { input: true, ok: 'Übernehmen' }); }
+          if (v !== null) { if (id === 'sub') { if (v !== sub) top = ''; sub = v; } else top = v; }
+          draw();
         });
       }
-      newSub.hidden = sub !== NEW; newTop.hidden = top !== NEW;
-      check();
+      yes.disabled = !sub;
     };
-    const check = () => { yes.disabled = (sub === NEW && !newSub.value.trim()) || (top === NEW && !newTop.value.trim()); };
-    newSub.oninput = newTop.oninput = check;
-    newSub.onkeydown = newTop.onkeydown = e => e.key === 'Enter' && e.preventDefault();
     const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
     yes.onclick = () => {
-      const clean = v => v.replace(/::|\s+/g, ' ').trim();
-      const s = sub === NEW ? clean(newSub.value) : sub, t = top === NEW ? clean(newTop.value) : top;
-      const deck = t ? s + '::' + t : s;
+      const deck = top ? sub + '::' + top : sub;
       saveFolders([...stored(), deck]);
       end(deck);
     };
@@ -335,7 +332,7 @@ function settings(msg = '') {
   <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche links unten „Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
-  <p><small>Version 0.18</small></p>`;
+  <p><small>Version 0.19</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -456,7 +453,7 @@ function list() {
       `<p><small>${found.length > 100 ? `100 von ${found.length} Karten. Such genauer.` : `${found.length} Karten`}</small></p>`;
     hits.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => form(found[btn.dataset.i].c));
   };
-  q.value = ''; q.oninput = update; q.onkeydown = e => e.key === 'Enter' && e.preventDefault(); update();
+  q.value = ''; q.oninput = update; q.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; update();
 }
 
 // Sicherheit einer Karte (0 bis 1): Abrufwahrscheinlichkeit, gewichtet mit der Stabilität (voll ab 21 Tagen)
@@ -518,6 +515,20 @@ function start(list) {
   show(false);
 }
 
+function fitImages() {
+  const images = [...app.querySelectorAll('.card img')];
+  if (document.body.classList.contains('v-study') === false || !images.length) return;
+  images.forEach(i => i.style.maxHeight = '');
+  // zweimal, weil sich nach dem ersten Verkleinern die Höhen noch ändern können
+  for (let pass = 0; pass < 2; pass++) {
+    const over = document.documentElement.scrollHeight - window.innerHeight;
+    if (over <= 0) return;
+    const total = images.reduce((sum, i) => sum + i.offsetHeight, 0);
+    images.forEach(i => i.style.maxHeight = Math.max(80, Math.floor(i.offsetHeight * (total - over) / total)) + 'px');
+  }
+}
+window.addEventListener('resize', fitImages);
+
 function show(open) {
   const c = queue[0];
   if (c) { panel = true; view('study'); }
@@ -525,7 +536,10 @@ function show(open) {
   app.innerHTML = `<button class="back" id="quit">‹ Beenden</button><small>Noch ${queue.length} · ${esc(label(c.deck))}</small><div class="card">${clean(!flipped.has(c.id) ? (open ? c.back : c.front) : answerOf(c) + (open ? '<hr>' + c.front : ''))}</div>` +
     (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') ;
-  typeset();
+  window.scrollTo(0, 0);
+  app.querySelectorAll('.card img').forEach(i => i.onload = fitImages);
+  fitImages();
+  typeset()?.then(fitImages);
   quit.onclick = () => home();
   if (!open) flip.onclick = () => show(true);
   app.querySelectorAll('[data-g]').forEach(btn => btn.onclick = async () => {
