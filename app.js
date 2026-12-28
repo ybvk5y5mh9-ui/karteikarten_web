@@ -1,5 +1,5 @@
 const app = document.getElementById('app');
-let db, cards = [], media = new Map(), urls = new Map(), queue = [], scope = '';
+let db, cards = [], media = new Map(), urls = new Map(), queue = [], scope = '', panel = false;  // panel: auf dem iPhone Inhalt statt Bibliothek
 
 const req = r => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 function write(store, items) {
@@ -83,67 +83,122 @@ const allDecks = () => [...new Set([...stored(), ...cards.map(c => c.deck)])].so
 const inside = (deck, folder) => !folder || deck === folder || deck.startsWith(folder + '::');
 const inScope = deck => inside(deck, scope);
 
-// prompt() ist ein Systemdialog, dort erscheint die Tastatur zuverlässig
-function newFolder(parent) {
-  const name = (prompt(parent ? `Neues Thema in „${parent}“:` : 'Name des neuen Fachs:') || '').replace(/::/g, ' ').trim();
+// Eigener Dialog statt prompt()/confirm(): mit input = true wird ein Text abgefragt
+function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
+  return new Promise(done => {
+    const d = document.createElement('dialog');
+    d.innerHTML = `<p><b>${esc(title)}</b></p>${input ? '<input type="text" autocomplete="off">' : ''}
+      <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">${esc(ok)}</button></div>`;
+    document.body.append(d);
+    const field = d.querySelector('input'), [no, yes] = d.querySelectorAll('button');
+    const end = result => { d.close(); d.remove(); done(result); };
+    no.onclick = () => end(null);
+    yes.onclick = () => end(input ? field.value.replace(/::/g, ' ').trim() || null : true);
+    d.oncancel = () => end(null);
+    d.showModal();
+    if (field) { field.value = value; field.focus(); field.onkeydown = e => e.key === 'Enter' && yes.click(); }
+  });
+}
+
+async function newFolder(parent) {
+  const name = await ask(parent ? `Neues Thema in „${parent}“` : 'Name des neuen Fachs', { input: true, ok: 'Anlegen' });
   if (!name) return null;
   const full = parent ? parent + '::' + name : name;
   saveFolders([...stored(), full]);
   return full;
 }
 
+// Nur Fächer zeigen; Themen erscheinen beim ausgewählten Fach
 function library() {
   const decks = allDecks(), rows = [['', 'Alle Karten', 0]];
   for (const s of new Set(decks.map(subject))) {
     rows.push([s, s, 0]);
-    decks.filter(d => d.startsWith(s + '::')).forEach(d => rows.push([d, topic(d), 1]));
+    if (scope && subject(scope) === s) decks.filter(d => d.startsWith(s + '::')).forEach(d => rows.push([d, topic(d), 1]));
   }
-  side.innerHTML = `<h3>Bibliothek</h3>${rows.map(([key, name, sub], i) =>
-    `<button class="${sub ? 'sub ' : ''}${key === scope ? 'on' : ''}" data-i="${i}">${esc(name)}<small>${cards.filter(c => inside(c.deck, key)).length}</small></button>`).join('')}
+  side.innerHTML = `<h2>Bibliothek</h2>${rows.map(([key, name, sub], i) =>
+    `<button class="${sub ? 'sub ' : ''}${key === scope ? 'on' : ''}" data-i="${i}"><span>${esc(name)}</span><small>${cards.filter(c => inside(c.deck, key)).length}</small></button>`).join('')}
     <button id="newsub">+ Neues Fach</button>`;
-  side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.i][0]; home(); });
-  newsub.onclick = () => { const n = newFolder(); if (n) { scope = n; home(); } };
+  side.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.i][0]; panel = true; home(); });
+  newsub.onclick = async () => { const n = await newFolder(); if (n) { scope = n; panel = true; home(); } };
 }
 
+const backButton = '<button class="back" id="up">‹ Zurück</button>';
+
 function home(msg = '') {
-  tab('learn');
+  if (msg) panel = true;
+  view('home');
   if (scope && !allDecks().some(d => inScope(d))) scope = '';
   library();
   const due = dueCards().length;
-  app.innerHTML = `<h1>${esc(scope ? scope.replace(/::/g, ' · ') : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? scope.replace(/::/g, ' · ') : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   <button class="primary" id="go" ${due ? '' : 'disabled'}>Lernen: ${due} fällig</button>
+  <button id="showcards">Karten anzeigen</button>
   <button id="add">+ Neue Karte</button>
-  ${scope && !scope.includes('::') ? '<button id="newtopic">+ Neues Thema in diesem Fach</button>' : ''}
-  <label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>`;
-  go.onclick = start; add.onclick = () => form();
-  if (window.newtopic) newtopic.onclick = () => { const n = newFolder(scope); if (n) { scope = n; home(); } };
-  imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+  ${scope ? `<button id="newtopic">+ Neues Thema</button><button id="edit">${scope.includes('::') ? 'Thema' : 'Fach'} bearbeiten</button>`
+          : '<label class="btn">Anki-Datei importieren<input type="file" id="imp" hidden></label>'}`;
+  up.onclick = () => { panel = false; home(); };
+  go.onclick = start; add.onclick = () => form(); showcards.onclick = list;
+  if (scope) {
+    newtopic.onclick = async () => { const n = await newFolder(subject(scope)); if (n) { scope = n; home(); } };
+    edit.onclick = editFolder;
+  } else imp.onchange = () => imp.files[0] && importFile(imp.files[0]);
+}
+
+function editFolder() {
+  view('edit');
+  const kind = scope.includes('::') ? 'Thema' : 'Fach';
+  app.innerHTML = `${backButton}<h1>${kind} bearbeiten</h1><p>${esc(scope.replace(/::/g, ' · '))}</p>
+  <button id="ren">Umbenennen</button><button id="del">${kind} löschen</button>`;
+  up.onclick = () => home();
+  ren.onclick = async () => {
+    const name = await ask(`${kind} umbenennen`, { input: true, value: scope.split('::').pop(), ok: 'Speichern' });
+    if (!name) return;
+    const to = kind === 'Thema' ? subject(scope) + '::' + name : name;
+    const move = d => inScope(d) ? to + d.slice(scope.length) : d;
+    await write('cards', cards.filter(c => inScope(c.deck)).map(c => ({ ...c, deck: move(c.deck), moved: true })));
+    saveFolders(stored().map(move));
+    await load(); scope = to; home();
+  };
+  del.onclick = async () => {
+    const hit = cards.filter(c => inScope(c.deck));
+    if (!await ask(`„${scope.replace(/::/g, ' · ')}“ mit ${hit.length} Karten und Lernstand endgültig löschen?`, { ok: 'Löschen' })) return;
+    await remove(hit.map(c => c.id));
+    saveFolders(stored().filter(d => !inScope(d)));
+    await load(); scope = ''; home('Gelöscht.');
+  };
+}
+
+function remove(ids) {
+  return new Promise((ok, no) => {
+    const t = db.transaction('cards', 'readwrite');
+    ids.forEach(id => t.objectStore('cards').delete(id));
+    t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
+  });
 }
 
 function settings(msg = '') {
-  tab('opts');
-  const decks = allDecks();
+  panel = true;
+  view('opts');
   const last = +localStorage.getItem('backup') || 0;
   const select = (id, label, options) => `<label class="opt">${label}<select id="${id}">${options.map(([v, n]) => `<option value="${v}" ${String(cfg[id]) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
-  app.innerHTML = `<h2>Einstellungen</h2>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `${backButton}<h1>Einstellungen</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   ${select('theme', 'Darstellung', [['system', 'Wie System'], ['light', 'Hell'], ['dark', 'Dunkel']])}
   ${select('size', 'Schriftgröße', [[15, 'Klein'], [17, 'Normal'], [20, 'Groß'], [23, 'Sehr groß']])}
   ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50]])}
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
-  <details><summary>Kurze Anleitung</summary>
-  <p><b>Karten holen:</b> Unter „Lernen“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
-  <p><b>Lernen:</b> Links in der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst. Die Zahl darunter zeigt, wann die Karte wiederkommt.</p>
-  <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
-  <p><b>Ändern:</b> Unter „Karten“ suchen und eine Karte antippen.</p>
-  <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
-  <p><b>Sicherung:</b> Etwa einmal pro Woche unten „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
-  </details>
   <h3>Sicherung</h3>
   <button id="save">Sicherung speichern</button>
   <label class="btn">Sicherung wiederherstellen<input type="file" id="res" accept=".json" hidden></label>
   <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'}</small></p>
-  <h3>Stapel löschen</h3>
-  ${decks.map((d, i) => `<button data-del="${i}">${esc(subject(d))} – ${esc(topic(d))} löschen</button>`).join('') || '<p><small>Keine Stapel.</small></p>'}`;
+  <details><summary>Kurze Anleitung</summary>
+  <p><b>Karten holen:</b> Unter „Alle Karten“ eine Anki-Datei (.apkg) importieren oder eine eigene Karte schreiben. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
+  <p><b>Lernen:</b> In der Bibliothek ein Fach oder Thema wählen, „Lernen“ tippen, erst selbst antworten, dann aufdecken und ehrlich bewerten. „Nochmal“: nicht gewusst. „Schwer“: mit Mühe. „Gut“: gewusst. „Leicht“: sofort gewusst.</p>
+  <p><b>Regelmäßig:</b> Lieber täglich kurz als selten lang.</p>
+  <p><b>Ändern:</b> Fach wählen, dann „Karten anzeigen“ oder „Fach bearbeiten“.</p>
+  <p><b>Formeln:</b> Zwischen $ … $ oder $$ … $$, die Knöpfe über dem Eingabefeld helfen.</p>
+  <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
+  </details>`;
+  up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
     el.onchange = () => {
@@ -153,17 +208,6 @@ function settings(msg = '') {
   }
   save.onclick = backup;
   res.onchange = () => res.files[0] && restore(res.files[0]);
-  app.querySelectorAll('[data-del]').forEach(btn => btn.onclick = async () => {
-    const deck = decks[btn.dataset.del];
-    if (!confirm(`„${deck}“ mit Lernstand endgültig löschen?`)) return;
-    await new Promise((ok, no) => {
-      const t = db.transaction('cards', 'readwrite');
-      cards.filter(c => c.deck === deck).forEach(c => t.objectStore('cards').delete(c.id));
-      t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
-    });
-    saveFolders(stored().filter(d => d !== deck));
-    await load(); settings('Stapel gelöscht.');
-  });
 }
 
 async function importFile(file) {
@@ -172,7 +216,7 @@ async function importFile(file) {
     const data = await readApkg(await file.arrayBuffer());
     const old = new Map(cards.map(c => [c.id, c]));
     await write('media', data.media);
-    await write('cards', data.cards.map(c => old.get(c.id)?.edited ? old.get(c.id) : { ...old.get(c.id), ...c }));  // Lernstand bleibt erhalten
+    await write('cards', data.cards.map(c => { const o = old.get(c.id); return o?.edited ? o : { ...o, ...c, deck: o?.moved ? o.deck : c.deck }; }));  // Lernstand bleibt erhalten
     await load(); scope = ''; home(`${data.cards.length} Karten importiert.`);
   } catch (e) { home(e.message); }
 }
@@ -186,7 +230,8 @@ function toText(html, images) {
 }
 
 function form(card) {
-  tab(card ? 'cards' : 'learn');
+  panel = true;
+  view('form');
   const images = [];
   const answer = card && (card.back.startsWith(card.front) ? card.back.slice(card.front.length).replace(/^\s*<hr[^>]*>/, '') : card.back);
   const oldQ = card ? toText(card.front, images) : '', oldA = card ? toText(answer, images) : '';
@@ -194,17 +239,17 @@ function form(card) {
   const done = () => card ? list() : home();
   const current = card?.deck || scope || allDecks()[0] || 'Eigene Karten';
   const options = chosen => [...new Set([...allDecks(), chosen])].map(d => `<option value="${esc(d)}" ${d === chosen ? 'selected' : ''}>${esc(d.replace(/::/g, ' · '))}</option>`).join('');
-  app.innerHTML = `<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2><label class="opt">Ablegen in<select id="folder">${options(current)}</select></label>
+  app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2><label class="opt">Ablegen in<select id="folder">${options(current)}</select></label>
   <div class="row"><button id="ns">+ Fach</button><button id="nt">+ Thema</button></div>
   <div class="tools">${SNIPPETS.map((s, i) => `<button data-s="${i}">${s[0]}</button>`).join('')}</div>
   <textarea id="f" rows="3" placeholder="Eine Frage" autocapitalize="off" autocorrect="off"></textarea>
   <textarea id="b" rows="4" placeholder="Antwort" autocapitalize="off" autocorrect="off"></textarea>
   <small>Formeln zwischen $ … $ (im Text) oder $$ … $$ (eigene Zeile)${card ? '. Beim Speichern geht besondere Formatierung (z. B. fett, Tabellen) verloren.' : ''}</small>
   <div class="card" id="preview"></div>
-  <button class="primary" id="ok">Speichern</button>${card ? '<button id="del">Karte löschen</button>' : ''}<button id="back">Zurück</button>`;
+  <button class="primary" id="ok">Speichern</button>${card ? '<button id="del">Karte löschen</button>' : ''}`;
   const pick = n => { if (n) folder.innerHTML = options(n); };
-  ns.onclick = () => pick(newFolder());
-  nt.onclick = () => pick(newFolder(subject(folder.value)));
+  ns.onclick = async () => pick(await newFolder());
+  nt.onclick = async () => pick(await newFolder(subject(folder.value)));
   if (card) {
     f.value = oldQ; b.value = oldA;
   }
@@ -216,14 +261,10 @@ function form(card) {
   [f, b].forEach(el => { el.onfocus = () => target = el; el.oninput = update; });
   app.querySelectorAll('[data-s]').forEach(btn => btn.onclick = () => insert(target, SNIPPETS[btn.dataset.s][1]));
   update();
-  back.onclick = done;
+  up.onclick = done;
   if (card) del.onclick = async () => {
-    if (!confirm('Diese Karte mit Lernstand löschen?')) return;
-    await new Promise((ok, no) => {
-      const t = db.transaction('cards', 'readwrite');
-      t.objectStore('cards').delete(card.id);
-      t.oncomplete = ok; t.onerror = t.onabort = () => no(t.error);
-    });
+    if (!await ask('Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
+    await remove([card.id]);
     await load(); list();
   };
   ok.onclick = async () => {
@@ -234,32 +275,37 @@ function form(card) {
     if (!card || f.value !== oldQ || b.value !== oldA) {
       c.front = html(f.value); c.back = c.front + '<hr>' + html(b.value);
     }
-    if (card) c.edited = true;
+    if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
     await write('cards', [c]); await load();
     if (card) return list();
     f.value = b.value = ''; update(); f.focus();
   };
 }
 
-// Reiter „Karten“: suchen und antippen zum Bearbeiten
+// Karten des gewählten Bereichs
 let search = '';
 function list() {
-  tab('cards');
-  app.innerHTML = `<h2>Karten</h2><input type="text" id="q" placeholder="Suchen …"><div id="hits"></div>`;
-  const all = cards.map(c => ({ c, text: toText(c.front, []), deck: c.deck.replace(/::/g, ' · ') }));
+  panel = true;
+  view('cards');
+  app.innerHTML = `${backButton}<h2>${esc(scope ? scope.replace(/::/g, ' · ') : 'Alle Karten')}</h2><input type="text" id="q" placeholder="Suchen …"><div id="hits"></div>`;
+  up.onclick = () => home();
+  const all = cards.filter(c => inScope(c.deck)).map(c => ({ c, text: toText(c.front, []), deck: c.deck.replace(/::/g, ' · ') }));
   const update = () => {
     search = q.value;
-    const found = all.filter(x => (x.text + ' ' + x.deck).toLowerCase().includes(search.toLowerCase()));
+    const found = all.filter(x => x.text.toLowerCase().includes(search.toLowerCase()));
     hits.innerHTML = found.slice(0, 100).map((x, i) => `<button class="item" data-i="${i}">${esc(x.text.slice(0, 90) || '(Bild)')}<br><small>${esc(x.deck)}</small></button>`).join('') +
       `<p><small>${found.length > 100 ? `100 von ${found.length} Karten. Such genauer.` : `${found.length} Karten`}</small></p>`;
     hits.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => form(found[btn.dataset.i].c));
   };
-  q.value = search; q.oninput = update; update();
+  q.value = ''; q.oninput = update; update();
 }
 
-// Reiter „Statistik“: beruht auf dem Protokoll jeder Bewertung (card.log = [[Zeit, Note], …])
+// Sicherheit einer Karte (0 bis 1): Abrufwahrscheinlichkeit, gewichtet mit der Stabilität (voll ab 21 Tagen)
+const safety = c => c.s ? Math.min(1, c.s / 21) * Math.pow(1 + (19 / 81) * Math.max(0, (Date.now() - c.last) / DAY) / c.s, -0.5) : 0;
+
 function stats() {
-  tab('stats');
+  panel = true;
+  view('stats');
   const log = cards.flatMap(c => c.log || []);
   const day = t => new Date(t).toDateString();
   const shift = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
@@ -275,27 +321,28 @@ function stats() {
     return `<section><b>${title}</b><div class="pie" style="background:${total ? `conic-gradient(${stops})` : '#8883'}"><span>${total}</span></div>
       <ul>${parts.map(([label, n, color]) => `<li><i style="background:${color}"></i>${label}: ${n}</li>`).join('')}</ul></section>`;
   };
-  const next = Array.from({ length: 7 }, (_, i) => {
-    const d = shift(i);
-    return [i ? d.toLocaleDateString('de', { weekday: 'short' }) : 'heute', seen.filter(c => i ? day(c.due) === day(d) : c.due <= d.setHours(23, 59, 59)).length];
-  });
-  const max = Math.max(1, ...next.map(d => d[1]));
-  app.innerHTML = `<div class="board">
+  const rows = [...new Set(cards.map(c => c.deck))].sort((a, z) => a.localeCompare(z, 'de')).map(d => {
+    const own = cards.filter(c => c.deck === d);
+    const p = Math.round(100 * own.reduce((a, c) => a + safety(c), 0) / own.length);
+    return `<tr><td>${esc(d.replace(/::/g, ' · '))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? '#c96f6a' : p < 70 ? '#d9a45b' : '#6fa877'}"></i></span></td><td>${p} %</td></tr>`;
+  }).join('');
+  app.innerHTML = `<div class="board">${backButton}
   <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streak}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
   <div class="pies">${pie('Kartenstand', [['Neu', cards.length - seen.length, '#8c9bb0'], ['Im Aufbau', seen.filter(c => c.s < 21).length, '#d9a45b'], ['Sicher', seen.filter(c => c.s >= 21).length, '#6fa877']])}
   ${pie('Antworten, 30 Tage', ['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, ['#c96f6a', '#d9a45b', '#a8b96a', '#6fa877'][i]]))}</div>
-  <b>Fällig in den nächsten Tagen</b><div class="bars">${next.map(([label, n]) => `<div><small>${n || ''}</small><i style="height:${Math.round(100 * n / max)}%"></i><small>${label}</small></div>`).join('')}</div></div>`;
+  <div class="table"><table><tr><th>Themenbereich</th><th></th><th>Sicher</th></tr>${rows}</table></div></div>`;
+  up.onclick = () => home();
 }
 
-function tab(name) {
-  document.body.className = name;
+// Ansicht umschalten (steuert per CSS, was sichtbar ist)
+function view(name) {
+  document.body.className = 'v-' + name + (panel ? ' open' : '');
   window.scrollTo(0, 0);
-  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
 }
-document.querySelectorAll('nav button').forEach(btn => btn.onclick = () => {
-  if (!db) return;
-  ({ learn: () => home(), cards: list, stats, opts: () => settings() })[btn.dataset.tab]();
-});
+gear.onclick = () => db && settings();
+chart.onclick = () => db && stats();
+// Zoomen abschalten (Zwei-Finger-Geste)
+['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
 function start() {
   queue = dueCards();
@@ -305,11 +352,10 @@ function start() {
 
 function show(open) {
   const c = queue[0];
-  if (c) document.body.classList.add('study');
+  if (c) { panel = true; view('study'); }
   if (!c) return home('Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.'));
-  const label = g => { const ms = schedule(c, g, Date.now()).due - Date.now(); return ms < DAY ? '10 min' : Math.round(ms / DAY) + ' T'; };
   app.innerHTML = `<small>Noch ${queue.length} · ${esc(c.deck)}</small><div class="card">${clean(open ? c.back : c.front)}</div>` +
-    (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}<br><small>${label(i + 1)}</small></button>`).join('')}</div>`
+    (open ? `${cfg.why ? '<p><small>Kurz für dich: Warum stimmt das?</small></p>' : ''}<div class="row">${['Nochmal', 'Schwer', 'Gut', 'Leicht'].map((n, i) => `<button class="g${i + 1}" data-g="${i + 1}">${n}</button>`).join('')}</div>`
           : '<button class="primary" id="flip">Antwort zeigen</button>') + '<button id="quit">Beenden</button>';
   typeset();
   quit.onclick = () => home();
