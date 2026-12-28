@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icon.png">
 <style>
 :root{color-scheme:light dark}
-body{font:17px -apple-system,sans-serif;margin:0 auto;max-width:640px;padding:calc(16px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
+body{font:17px -apple-system,sans-serif;margin:0 auto;padding:calc(16px + env(safe-area-inset-top)) 16px calc(96px + env(safe-area-inset-bottom))}
 button,.btn{font:inherit;display:block;width:100%;box-sizing:border-box;padding:14px;margin:8px 0;border-radius:12px;border:1px solid #8886;background:#8882;color:inherit;text-align:center}
 .primary{background:#2563eb;color:#fff;border:0}
 .row{display:flex;gap:6px}.row button{padding:12px 2px;font-size:15px}
@@ -17,12 +17,27 @@ button,.btn{font:inherit;display:block;width:100%;box-sizing:border-box;padding:
 .card img{max-width:100%}.cloze{color:#2563eb}
 textarea,input[type=text]{font:inherit;width:100%;box-sizing:border-box;padding:10px;margin:4px 0;border-radius:10px}
 small{opacity:.7}.fach{margin:14px 0}.fach label{display:block;padding:5px 0}.fach .thema{padding-left:26px}.opt{display:flex;justify-content:space-between;align-items:center;margin:12px 0}select{font:inherit;padding:8px;border-radius:10px}nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:Canvas;border-top:1px solid #8886;padding:4px 4px calc(4px + env(safe-area-inset-bottom))}nav button{margin:0;padding:10px 0;border:0;background:none;font-size:14px}nav .on{color:#2563eb;font-weight:600}.item{text-align:left}.bars{display:flex;gap:4px;align-items:flex-end;text-align:center}.bars div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.bars i{display:block;background:#2563eb;border-radius:4px 4px 0 0}.bars small{font-size:11px}.tools{display:flex;flex-wrap:wrap;gap:6px}.tools button{width:auto;margin:0;padding:8px 12px}label input{margin-right:6px}
+main{max-width:640px;margin:0 auto}
+textarea,input{-webkit-user-select:text;user-select:text}
+aside{display:none}body.learn aside{display:block}
+aside button{display:flex;justify-content:space-between;gap:8px;text-align:left;padding:10px 12px;margin:4px 0}
+aside .sub{width:calc(100% - 18px);margin-left:18px}aside .on{border-color:#2563eb;background:#2563eb26}
+@media(max-width:699px){body.study aside{display:none}}
+@media(min-width:700px){body.learn aside{position:fixed;left:0;top:0;bottom:58px;width:250px;box-sizing:border-box;overflow-y:auto;border-right:1px solid #8886;padding:calc(12px + env(safe-area-inset-top)) 12px}body.learn main{margin-left:266px;max-width:none}}
+.g1{background:#c96f6a40;border-color:#c96f6a}.g2{background:#d9a45b40;border-color:#d9a45b}.g3{background:#a8b96a40;border-color:#a8b96a}.g4{background:#6fa87740;border-color:#6fa877}
+body.stats{overflow:hidden;padding-bottom:0}
+.board{display:flex;flex-direction:column;gap:10px;height:calc(100dvh - 96px - env(safe-area-inset-top) - env(safe-area-inset-bottom));text-align:center;font-size:14px}
+.tiles,.pies{display:flex;gap:8px}.tiles div,.pies section{flex:1;border:1px solid #8886;border-radius:12px;padding:8px 4px}.tiles b{display:block;font-size:22px}
+.pie{width:min(190px,32vw,19dvh);aspect-ratio:1;border-radius:50%;margin:8px auto;display:grid;place-items:center}.pie span{background:Canvas;width:58%;aspect-ratio:1;border-radius:50%;display:grid;place-items:center;font-weight:600}
+.board ul{list-style:none;margin:0;padding:0;font-size:12px}.board li i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px}
+.board .bars{flex:1;min-height:0;align-items:stretch}.bars div{min-height:0}.bars i{background:#7d93c4;flex:0 1 auto}
 </style>
 <script>window.MathJax={startup:{typeset:false,pageReady:()=>MathJax.startup.defaultPageReady().then(()=>MathJax.typesetPromise())}}</script>
 <script async src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js"></script>
 </head>
 <body>
 <main id="app">Lädt …</main>
+<aside id="side"></aside>
 <nav><button data-tab="learn">Lernen</button><button data-tab="cards">Karten</button><button data-tab="stats">Statistik</button><button data-tab="opts">Einstellungen</button></nav>
 <script src="lib.js"></script>
 <script src="app.js"></script>
