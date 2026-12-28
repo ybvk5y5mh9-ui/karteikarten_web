@@ -5,4 +5,11 @@
 <p>Tipp hier etwas ein:</p>
 <input type="text" style="font-size:20px;width:90%"><br><br>
 <textarea rows="4" style="font-size:20px;width:90%"></textarea>
+<script>
+// Tippen neben ein Feld schließt die Tastatur (pointerup: Wischen zum Scrollen zählt nicht)
+document.addEventListener('pointerup', e => {
+  const a = document.activeElement;
+  if (a?.matches('input[type=text],textarea') && !e.target.closest('input,textarea,button,label,select,a')) a.blur();
+});
+</script>
 </body></html>

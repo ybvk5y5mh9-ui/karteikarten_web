@@ -295,7 +295,7 @@ function settings(msg = '') {
   <p><b>Sicherung:</b> Etwa einmal pro Woche „Sicherung speichern“ und in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg.</p>
   </details>
   <a class="btn" href="test.html">Tipptest öffnen</a>
-  <p><small>Version 11</small></p>`;
+  <p><small>Version 0.12</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -437,6 +437,11 @@ function view(name) {
 }
 gear.onclick = () => db && settings();
 chart.onclick = () => db && stats();
+// Tippen neben ein Feld schließt die Tastatur (pointerup: Wischen zum Scrollen zählt nicht)
+document.addEventListener('pointerup', e => {
+  const a = document.activeElement;
+  if (a?.matches('input[type=text],textarea') && !e.target.closest('input,textarea,button,label,select,a')) a.blur();
+});
 // Zoomen abschalten (Zwei-Finger-Geste)
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
