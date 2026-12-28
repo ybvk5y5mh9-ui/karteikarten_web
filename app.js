@@ -94,11 +94,10 @@ function countDay() {
   const s = streakData();
   if (s.day !== today()) localStorage.setItem('streak', JSON.stringify({ n: s.day === yesterday() ? s.n + 1 : 1, day: today() }));
 }
-function flame() {
+function showDino() {
   const { n, day } = streakData();
-  if (day === today()) return `<p class="flame">🦖 <b>${n}</b> · heute erledigt</p>`;
-  if (day === yesterday()) return `<p class="flame">⌛ <b>${n}</b> · heute noch lernen, sonst läuft dein Dino weg</p>`;
-  return '<p class="flame">🦖 <b>0</b> · lerne eine Karte, um zu starten</p>';
+  const late = day === yesterday();
+  dino.textContent = `${late ? '⌛ ' : ''}${day === today() || late ? n : 0} 🦖`;
 }
 
 function dueCards() {
@@ -223,6 +222,7 @@ gear.innerHTML = GEAR + 'Einstellungen';
 // Bibliothek: Reihenfolge je Zeile ist Name, Anzahl, Klapp-Pfeil, Zahnrad (nur bei der gewählten Zeile)
 const expanded = new Set();
 function library() {
+  showDino();
   const decks = allDecks();
   const subjects = [...new Set(decks.map(subject))];
   const topics = s => decks.filter(d => d.startsWith(s + '::'));
@@ -233,7 +233,7 @@ function library() {
     rows.push({ key: s, name: s, fold: topics(s).length ? expanded.has(s) : null });
     if (expanded.has(s)) topics(s).forEach(d => rows.push({ key: d, name: topic(d), sub: true, fold: null }));
   }
-  side.innerHTML = `<h2>Bibliothek</h2>${flame()}${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
+  side.innerHTML = `<h2>Bibliothek</h2>${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
     <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
     ${r.key && !r.sub ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
@@ -263,7 +263,7 @@ function home(msg = '') {
   library();
   const due = dueCards().length, extra = due ? [] : extraCards();
   const more = extra.length ? `Weiterlernen: alle ${extra.length} Karten` : '';
-  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${flame()}${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
@@ -350,7 +350,7 @@ function settings(msg = '') {
   <p><b>Dino:</b> Jeder Tag, an dem du mindestens eine Karte bewertest, zählt. Lässt du einen Tag aus, beginnt der Dino von vorn.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
   </details>
-  <p><small>Version 1.1 · 28.12.2026</small></p>`;
+  <p><small>Version 1.2 · 28.12.2026</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -734,7 +734,7 @@ function show(open) {
     next.log = [...(c.log || []), [next.last, g]];
     if (!c.s) next.first = today();
     await write('cards', [next]);
-    countDay();
+    countDay(); showDino();
     cards[cards.findIndex(x => x.id === c.id)] = next;
     past.push({ card: c, queue: [...queue] });
     queue.shift(); if (next.relearn) queue.splice(Math.min(g === 1 ? 5 : 8, queue.length), 0, next);  // noch nicht 2× richtig: kommt wieder
