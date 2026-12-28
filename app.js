@@ -98,7 +98,7 @@ function flame() {
   const { n, day } = streakData();
   if (day === today()) return `<p class="flame">🦖 <b>${n}</b> · heute erledigt</p>`;
   if (day === yesterday()) return `<p class="flame">⌛ <b>${n}</b> · heute noch lernen, sonst läuft dein Dino weg</p>`;
-  return '';
+  return '<p class="flame">🦖 <b>0</b> · lerne eine Karte, um zu starten</p>';
 }
 
 function dueCards() {
