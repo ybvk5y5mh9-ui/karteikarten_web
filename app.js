@@ -57,27 +57,18 @@ function insert(el, snippet) {
 }
 
 // Einstellungen (pro Gerät)
-// Presets: Knopfstil, Fensterrahmen und Farben gehören zusammen (Aussehen steht in index.html)
-const PRESETS = [[1, 'Sonnenstreifen'], [2, 'Sternenfeld'], [4, 'Orbit'], [5, 'Kante'], [7, 'Kapsel']];
-const bar = (style, color) => `<i style="${style};background:var(--${color})"></i>`;
-const FRAMES = {
-  1: '<i style="left:-7px;bottom:26px;width:9px;height:52px;background:var(--btn);border:2px solid var(--line)"></i>' + bar('right:8px;top:8px;width:9px;height:9px', 'line'),
-  2: bar('left:14px;top:6px;width:60px;height:7px', 'line') + bar('left:86px;top:6px;width:52px;height:7px', 'red') + bar('left:150px;top:6px;width:26px;height:7px', 'teal') + bar('left:188px;right:14px;top:6px;height:7px', 'line'),
-  4: '',
-  5: bar('left:14px;right:14px;top:6px;height:5px', 'teal'),
-  7: bar('left:0;right:0;top:0;height:8px;border-radius:0', 'teal') + bar('left:8px;right:8px;top:14px;height:7px', 'cream') + bar('right:8px;bottom:8px;width:8px;height:8px', 'red'),
-};
-const DEFAULTS = { theme: 'system', perDay: 20, size: 17, why: true, preset: 1 };
+// Designs: Farben und Knöpfe stehen in index.html unter dem jeweiligen Namen
+const PRESETS = [['sonne', 'Sonnenaufgang'], ['schweden', 'Schweden'], ['wald', 'Nadelwald']];
+const DEFAULTS = { theme: 'system', perDay: 20, size: 17, why: true, preset: 'sonne' };
 let cfg = { ...DEFAULTS };
 try { cfg = { ...cfg, ...JSON.parse(localStorage.getItem('cfg')) }; } catch {}
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyCfg() {
   const root = document.documentElement;
-  if (!FRAMES.hasOwnProperty(cfg.preset)) cfg.preset = 1;
+  if (!PRESETS.some(([p]) => p === cfg.preset)) cfg.preset = DEFAULTS.preset;  // auch für Designs aus älteren Versionen
   root.dataset.p = cfg.preset;
   root.dataset.mode = cfg.theme === 'system' ? (systemDark.matches ? 'dark' : 'light') : cfg.theme;
   document.body.style.fontSize = cfg.size + 'px';
-  frame.innerHTML = FRAMES[cfg.preset];
 }
 systemDark.addEventListener('change', applyCfg);
 
@@ -90,20 +81,32 @@ const today = () => new Date().toDateString();
 // Dino-Serie: Tage in Folge mit mindestens einer bewerteten Karte
 const yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return d.toDateString(); };
 const streakData = () => { try { return JSON.parse(localStorage.getItem('streak')) || {}; } catch { return {}; } };
+const saveStreak = (n, day) => localStorage.setItem('streak', JSON.stringify({ n, day }));
+// gilt nur, wenn heute oder gestern gelernt wurde
+const streakCount = () => { const { n, day } = streakData(); return day === today() || day === yesterday() ? n : 0; };
 function countDay() {
-  const s = streakData();
-  if (s.day !== today()) localStorage.setItem('streak', JSON.stringify({ n: s.day === yesterday() ? s.n + 1 : 1, day: today() }));
+  if (streakData().day !== today()) saveStreak(streakCount() + 1, today());
+}
+// Serie aus den Lernprotokollen der Karten übernehmen, wenn sie länger ist (Lerntage vor dem Dino oder vom anderen Gerät)
+function streakFromLog() {
+  const days = new Set(cards.flatMap(c => (c.log || []).map(([t]) => new Date(t).toDateString())));
+  const d = new Date(); d.setHours(12, 0, 0, 0);
+  if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1);
+  const last = d.toDateString();
+  let n = 0;
+  while (days.has(d.toDateString())) { n++; d.setDate(d.getDate() - 1); }
+  if (n > streakCount() || (n && n === streakCount() && last === today())) saveStreak(n, last);
 }
 function showDino() {
-  const { n, day } = streakData();
-  const late = day === yesterday();
-  dino.textContent = `${late ? '⌛ ' : ''}${day === today() || late ? n : 0} 🦖`;
+  dino.textContent = `${streakData().day === yesterday() ? '⌛ ' : ''}${streakCount()} 🦖`;
 }
 
+// Eine Karte ist ab Beginn ihres Tages dran, nicht erst zur Uhrzeit vom letzten Mal; nur „Falsch“ wartet 10 Minuten
+const isDue = c => (c.due || 0) < (c.relearn ? Date.now() : new Date().setHours(24, 0, 0, 0));
+const newLeft = () => Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
 function dueCards() {
-  const due = cards.filter(c => inScope(c.deck) && (c.due || 0) <= Date.now());
-  const left = Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
-  return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, left)];
+  const due = cards.filter(c => inScope(c.deck) && isDue(c));
+  return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, newLeft())];
 }
 
 // Freiwillig mehr: alle Karten des Bereichs, neue und bekannte gemischt, ohne Tageslimit
@@ -233,8 +236,13 @@ function library() {
     rows.push({ key: s, name: s, fold: topics(s).length ? expanded.has(s) : null });
     if (expanded.has(s)) topics(s).forEach(d => rows.push({ key: d, name: topic(d), sub: true, fold: null }));
   }
-  side.innerHTML = `<h2>Bibliothek</h2>${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
-    <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${cards.filter(c => inside(c.deck, r.key)).length}</small></button>
+  const due = cards.filter(isDue), left = newLeft();
+  const count = key => {
+    const mine = due.filter(c => inside(c.deck, key)), seen = mine.filter(c => c.s).length;
+    return `<b>${seen + Math.min(left, mine.length - seen)}</b> / ${cards.filter(c => inside(c.deck, key)).length}`;
+  };
+  side.innerHTML = `<h2>Bibliothek</h2>${cards.length ? '' : `<div class="phone">${welcome()}</div>`}${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
+    <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${count(r.key)}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
     ${r.key && !r.sub ? `<button class="ico" data-gear="${i}" aria-label="Bearbeiten">${GEAR}</button>` : '<span class="ico"></span>'}
   </div>`).join('')}<button id="newsub">+ Neues Fach</button>
@@ -250,9 +258,13 @@ function library() {
   });
   side.querySelectorAll('[data-gear]').forEach(btn => btn.onclick = () => { scope = rows[btn.dataset.gear].key; expanded.add(subject(scope)); panel = true; editFolder(); });
   save.onclick = backup;
-  res.onchange = () => { const file = res.files[0]; res.value = ''; if (file) restore(file); };  // leeren, damit dieselbe Datei nochmal geht
+  const input = res;  // festhalten: die Bibliothek kann neu gezeichnet werden, während die Dateiauswahl offen ist
+  input.onchange = () => { const file = input.files[0]; input.value = ''; if (file) restore(file); };  // leeren, damit dieselbe Datei nochmal geht
   newsub.onclick = addSubject;
 }
+
+// Hinweis, solange es noch keine Karten gibt
+const welcome = () => `<p>${navigator.standalone === false ? '<b>Zuerst installieren:</b> Teilen-Symbol antippen, dann „Zum Home-Bildschirm“. Öffne die App danach über das neue Symbol, denn Safari speichert getrennt.</p><p>' : ''}<b>Willkommen!</b> Mit „↓ Import“ lädst du eine Kartendatei, mit „+ Neues Fach“ schreibst du eigene Karten. Eine kurze Anleitung steht in den Einstellungen.</p>`;
 
 const backButton = '<button class="back" id="up">‹ Zurück</button>';
 
@@ -263,7 +275,7 @@ function home(msg = '') {
   library();
   const due = dueCards().length, extra = due ? [] : extraCards();
   const more = extra.length ? `Weiterlernen: alle ${extra.length} Karten` : '';
-  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}${cards.length ? '' : welcome()}
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
@@ -274,7 +286,7 @@ function home(msg = '') {
     cfg.dir = keys[(keys.indexOf(cfg.dir || 'front') + 1) % keys.length]; localStorage.setItem('cfg', JSON.stringify(cfg));
     dir.textContent = 'Richtung: ' + DIRS[cfg.dir];
   };
-  go.onclick = () => start(due ? dueCards() : extra); add.onclick = addCard; showcards.onclick = list;
+  go.onclick = () => start(due ? dueCards() : extra); add.onclick = addCard; showcards.onclick = () => list();
 }
 
 const label = deck => deck.replace(/::/g, ': ');
@@ -283,8 +295,9 @@ async function renameFolder(path) {
   const name = await ask(path.includes('::') ? 'Thema umbenennen' : 'Fach umbenennen', { input: true, value: path.split('::').pop(), ok: 'Speichern' });
   if (!name) return;
   const to = path.includes('::') ? subject(path) + '::' + name : name;
+  if (to !== path && allDecks().some(d => inside(d, to)) && !await ask(`„${label(to)}“ gibt es schon. Beide zusammenlegen?`, { ok: 'Zusammenlegen' })) return;
   const move = d => inside(d, path) ? to + d.slice(path.length) : d;
-  await write('cards', cards.filter(c => inside(c.deck, path)).map(c => ({ ...c, deck: move(c.deck), moved: true })));
+  await write('cards', cards.filter(c => inside(c.deck, path)).map(c => ({ ...c, deck: move(c.deck), moved: true, changed: Date.now() })));
   saveFolders(stored().map(move));
   if (expanded.has(path)) expanded.add(to);
   scope = move(scope);
@@ -312,8 +325,10 @@ function editFolder() {
   ${topics.length ? '<h3>Themen bearbeiten</h3>' : ''}${topics.map((d, i) => `<div class="frow"><span class="name">${esc(topic(d))}</span>
     <button class="ico" data-ren="${i}" aria-label="Umbenennen">${PENCIL}</button><button class="ico red" data-del="${i}" aria-label="Löschen">${TRASH}</button></div>`).join('')}
   ${isTopic ? '' : '<button id="newtopic">+ Neues Thema</button>'}
+  <button id="share">${kind} teilen</button>
   <button class="danger" id="del">${kind} löschen</button>`;
   up.onclick = () => home();
+  share.onclick = () => shareFolder(scope);
   ren.onclick = () => renameFolder(scope);
   if (!isTopic) newtopic.onclick = async () => { if (await newFolder(scope)) { expanded.add(scope); library(); editFolder(); } };
   del.onclick = () => deleteFolder(scope);
@@ -332,7 +347,8 @@ function remove(ids) {
 function settings(msg = '') {
   panel = true;
   view('opts');
-  const last = +localStorage.getItem('backup') || 0;
+  const last = +localStorage.getItem('backup') || 0, lastDay = new Date(last).toDateString();
+  const ago = lastDay === today() ? 'heute' : lastDay === yesterday() ? 'gestern' : `vor ${Math.round((Date.now() - last) / DAY)} Tagen`;
   const select = (id, label, options) => `<label class="opt">${label}<select id="${id}">${options.map(([v, n]) => `<option value="${v}" ${String(cfg[id]) === String(v) ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   app.innerHTML = `${backButton}<h1>Einstellungen</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}
   ${select('preset', 'Design', PRESETS)}
@@ -340,17 +356,19 @@ function settings(msg = '') {
   ${select('size', 'Schriftgröße', [[15, 'Klein'], [17, 'Normal'], [20, 'Groß'], [23, 'Sehr groß']])}
   ${select('perDay', 'Neue Karten pro Tag', [[5, 5], [10, 10], [20, 20], [30, 30], [50, 50], [100, 100], [9999, 'Alle']])}
   ${select('why', '„Warum?“-Frage zeigen', [[true, 'An'], [false, 'Aus']])}
-  <p><small>${last ? `Letzte Sicherung vor ${Math.floor((Date.now() - last) / DAY)} Tagen.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
+  <p><small>${last ? `Letzte Sicherung ${ago}.` : 'Noch keine Sicherung.'} Export und Import stehen links unten in der Bibliothek.</small></p>
   <details><summary>Kurze Anleitung</summary>
   <p><b>Karten importieren:</b> Mit „↓ Import“ in der Bibliothek eine Anki-Datei (.apkg) oder ein Backup laden. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
+  <p><b>Bibliothek:</b> „12 / 105“ heißt: Lernst du hier, sind heute 12 von 105 Karten dran.</p>
   <p><b>Lernen:</b> Beim Lernen erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
   <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ oder „Lückentext“ wählen.</p>
   <p><b>Formeln:</b> Formeln zwischen <code>$ … $</code> (im Text) oder <code>$$ … $$</code> (eigene Zeile) schreiben. Ohne sie werden Brüche, Wurzeln und Indizes nicht korrekt dargestellt, sondern als Text mit Befehlen wie <code>\\frac</code> angezeigt. Die Knöpfe über dem Eingabefeld helfen beim Schreiben.</p>
   <p><b>Dino:</b> Jeder Tag, an dem du mindestens eine Karte bewertest, zählt. Lässt du einen Tag aus, beginnt der Dino von vorn.</p>
-  <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
+  <p><b>Teilen:</b> Beim Fach auf das Zahnrad tippen, dann „Fach teilen“. Die Datei enthält nur die Karten, nicht deinen Lernstand.</p>
+  <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Hast du auf zwei Geräten gelernt, bleibt bei jeder Karte der neuere Lernstand. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
   </details>
-  <p><small>Version 1.2 · 28.12.2026</small></p>`;
+  <p><small>Version 1.3 · 29.12.2026</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -418,6 +436,17 @@ const GAP = /\[\[([\s\S]+?)\]\](?!\])/g;
 // alle Karten, die aus demselben Lückentext entstanden sind
 const siblings = c => c.kind === 'cloze' ? cards.filter(x => x.id.startsWith(c.id.replace(/\d+$/, ''))) : [c];
 
+// Eingaben, die noch nicht gespeichert sind: vor dem Verlassen nachfragen
+let unsaved = () => false;
+const mayLeave = async () => !document.body.classList.contains('v-form') || !unsaved() || await ask('Eingabe verwerfen? Sie ist noch nicht gespeichert.', { ok: 'Verwerfen' });
+// gilt auch für die Bibliothek daneben (iPad): den Tipp anhalten, fragen und dann ausführen
+[side, gear].forEach(el => el.addEventListener('click', async e => {
+  const hit = e.target.closest('button,label');
+  if (!hit || hit.dataset.fold || !document.body.classList.contains('v-form') || !unsaved()) return;
+  e.preventDefault(); e.stopPropagation();
+  if (await mayLeave()) { unsaved = () => false; hit.click(); }
+}, true));
+
 function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück zur Karte)
   panel = true;
   view('form');
@@ -431,7 +460,7 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
     oldA = toText(answer, images, tables);
   }
   const html = text => toHtml(text).replace(/\[Tabelle (\d+)\]/g, (m, n) => tables[n - 1] || m).replace(/\[Bild (\d+)\]/g, (m, n) => images[n - 1] || m);
-  const done = () => back ? back() : card ? list() : home();
+  const done = () => back ? back() : card ? list(true) : home();
   let deck = card?.deck || target_, tableChanged = false;  // geänderte Tabelle: der Platzhalter im Text bleibt gleich
   app.innerHTML = `${backButton}<h2>${card ? 'Karte bearbeiten' : 'Neue Karte'}</h2>
   <div class="opt"><span id="where"></span><button class="back" id="change">Ändern</button></div>
@@ -448,6 +477,8 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
   change.onclick = async () => { const d = await chooseDeck(deck); if (d) { deck = d; showDeck(); library(); } };
   if (kind === 'img') t.value = oldQ; else f.value = oldQ;
   b.value = oldA;
+  const state = () => [t.value, f.value, b.value, pictureName, deck].join('\n'), saved = state();
+  unsaved = () => tableChanged || state() !== saved;
 
   // Karteninhalt aus den Feldern: eine Karte, beim Lückentext eine je Lücke
   const build = () => {
@@ -511,7 +542,7 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
     } catch { await ask('Dieses Bild konnte nicht gelesen werden.'); }
   };
   setKind(kind);
-  up.onclick = done;
+  up.onclick = async () => { if (await mayLeave()) done(); };
   if (card) del.onclick = async () => {
     const group = siblings(card);
     if (!await ask(group.length > 1 ? `Alle ${group.length} Karten dieses Lückentexts mit Lernstand löschen?` : 'Diese Karte mit Lernstand löschen?', { ok: 'Löschen' })) return;
@@ -539,18 +570,19 @@ function form(card, target_, back) {  // back: wohin danach (beim Lernen zurück
       taken.add(`${base}:${k}`);
       return `${base}:${k}`;
     });
-    const saved = parts.map((part, i) => {
+    const result = parts.map((part, i) => {
       const id = ids[i];
       // der Lernstand bleibt an seiner Karte
       const c = { ...group.find(x => x.id === id), id, deck };
       if (kind) Object.assign(c, part, { kind }, kind === 'cloze' ? { src: f.value, extra: b.value } : { title: t.value, img: pictureName });
       // unveränderter Text behält die ursprüngliche Formatierung
       else if (!card || tableChanged || f.value !== oldQ || b.value !== oldA) Object.assign(c, part);
+      c.changed = Date.now();
       if (card) { c.edited = true; if (deck !== card.deck) c.moved = true; }
       return c;
     });
-    await write('cards', saved);
-    await remove(group.map(x => x.id).filter(id => !saved.some(c => c.id === id)));  // weggefallene Lücken
+    await write('cards', result);
+    await remove(group.map(x => x.id).filter(id => !result.some(c => c.id === id)));  // weggefallene Lücken
     await load(); library();
     if (card) return done();
     f.value = b.value = t.value = ''; pictureName = ''; images.length = tables.length = 0; setKind(kind); ok.disabled = false; (kind === 'img' ? t : f).focus();
@@ -614,7 +646,7 @@ async function addImage(file) {
 
 // Karten des gewählten Bereichs
 let search = '';
-function list() {
+function list(keep) {  // keep: nach dem Bearbeiten zurück, die Suche bleibt stehen
   panel = true;
   view('cards');
   app.innerHTML = `${backButton}<h2>${esc(scope ? label(scope) : 'Alle Karten')}</h2><textarea id="q" rows="1" autocapitalize="off" autocorrect="off" placeholder="Suchen …"></textarea><div id="hits"></div>`;
@@ -627,7 +659,7 @@ function list() {
       `<p><small>${found.length > 100 ? `100 von ${found.length} Karten. Such genauer.` : `${found.length} Karten`}</small></p>`;
     hits.querySelectorAll('[data-i]').forEach(btn => btn.onclick = () => form(found[btn.dataset.i].c));
   };
-  q.value = ''; q.oninput = update; q.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; update();
+  q.value = keep ? search : ''; q.oninput = update; q.onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); }; update();
 }
 
 // Sicherheit einer Karte (0 bis 1): Abrufwahrscheinlichkeit, gewichtet mit der Stabilität (voll ab 21 Tagen)
@@ -638,10 +670,6 @@ function stats() {
   view('stats');
   const log = cards.flatMap(c => c.log || []);
   const day = t => new Date(t).toDateString();
-  const shift = n => { const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
-  const days = new Set(log.map(([t]) => day(t)));
-  let streak = 0;
-  for (let i = days.has(day(shift(0))) ? 0 : -1; days.has(day(shift(i))); i--) streak++;
   const recent = log.filter(([t]) => t > Date.now() - 30 * DAY);
   const seen = cards.filter(c => c.s);
   const pie = (title, parts) => {
@@ -657,7 +685,7 @@ function stats() {
     return `<tr><td>${esc(label(d))}</td><td><span class="meter"><i style="width:${p}%;background:${p < 40 ? 'var(--c1)' : p < 70 ? 'var(--c2)' : 'var(--c4)'}"></i></span></td><td>${p} %</td></tr>`;
   }).join('');
   app.innerHTML = `<div class="board">${backButton}
-  <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streak}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
+  <div class="tiles"><div><b>${log.filter(([t]) => day(t) === day(Date.now())).length}</b>heute</div><div><b>${streakCount()}</b>Tage in Folge</div><div><b>${recent.length ? Math.round(100 * recent.filter(([, g]) => g > 1).length / recent.length) + ' %' : '–'}</b>gewusst</div></div>
   <div class="pies">${pie('Kartenstand', [['Neu', cards.length - seen.length, '#8c9bb0'], ['Im Aufbau', seen.filter(c => c.s < 21).length, 'var(--c2)'], ['Sicher', seen.filter(c => c.s >= 21).length, 'var(--c4)']])}
   ${pie('Antworten, 30 Tage', ['Falsch', 'Mit Mühe', 'Sicher', 'Sehr sicher'].map((n, i) => [n, recent.filter(([, g]) => g === i + 1).length, `var(--c${i + 1})`]))}</div>
   <div class="table"><table><tr><th>Themenbereich</th><th></th><th>Sicher</th></tr>${rows}</table></div></div>`;
@@ -758,10 +786,7 @@ function editInStudy(card, open) {
     const now = new Map(cards.map(x => [x.id, x]));
     const fresh = list => list.filter(x => now.has(x.id)).map(x => now.get(x.id));
     queue = fresh(queue);
-    const keep = x => {
-      const { s, d, last, due, log, first, streak, relearn, streakDay, ...content } = now.get(x.id);
-      return { ...x, ...content };
-    };
+    const keep = x => ({ ...x, ...content(now.get(x.id)) });
     past = past.filter(p => now.has(p.card.id)).map(p => ({ card: keep(p.card), queue: p.queue.filter(x => now.has(x.id)).map(keep) }));
     show(open && now.has(card.id));
   });
@@ -770,14 +795,47 @@ function editInStudy(card, open) {
 const toB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
 const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 
+const pack = list => list.map(m => ({ ...m, data: toB64(m.data) }));
+async function send(content, name) {
+  const file = new File([JSON.stringify({ app: 'karten', ...content })], name, { type: 'application/json' });
+  if (navigator.canShare?.({ files: [file] })) return navigator.share({ files: [file] });
+  const link = document.createElement('a'); link.href = URL.createObjectURL(file); link.download = file.name; link.click();
+}
 async function backup() {
-  const json = JSON.stringify({ app: 'karten', folders: stored(), streak: streakData(), cards, media: [...media.values()].map(m => ({ ...m, data: toB64(m.data) })) });
-  const file = new File([json], `karten-sicherung-${new Date().toISOString().slice(0, 10)}.json`, { type: 'application/json' });
   try {
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-    else { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); }
+    await send({ folders: stored(), streak: streakData(), cards, media: pack([...media.values()]) }, `karten-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
     localStorage.setItem('backup', Date.now()); home('Sicherung erstellt.');
   } catch (e) { if (e.name !== 'AbortError') home('Sicherung fehlgeschlagen: ' + e.message); }
+}
+
+// Lernstand einer Karte vom Inhalt trennen
+const progress = ({ s, d, last, due, log, first, streak, relearn, streakDay }) => ({ s, d, last, due, log, first, streak, relearn, streakDay });
+const content = ({ s, d, last, due, log, first, streak, relearn, streakDay, ...rest }) => rest;
+
+// Ein Fach oder Thema weitergeben: nur die Karten und ihre Bilder, ohne Lernstand
+async function shareFolder(path) {
+  const list = cards.filter(c => inside(c.deck, path)).map(content);
+  if (!list.length) return ask('Hier gibt es noch keine Karten zum Teilen.');
+  const used = new Set();
+  for (const c of list) {
+    if (c.img) used.add(c.img);
+    if (!/<img/i.test(c.front + c.back)) continue;
+    new DOMParser().parseFromString(c.front + c.back, 'text/html').querySelectorAll('img').forEach(i => {
+      const src = i.getAttribute('src') || ''; used.add(src);
+      try { used.add(decodeURIComponent(src)); } catch {}
+    });
+  }
+  const name = label(path).replace(/[^\p{L}\d]+/gu, '-').replace(/^-|-$/g, '');
+  try { await send({ folders: stored().filter(d => inside(d, path)), cards: list, media: pack([...media.values()].filter(m => used.has(m.name))) }, `karten-${name || 'fach'}.json`); }
+  catch (e) { if (e.name !== 'AbortError') ask('Teilen hat nicht geklappt: ' + e.message); }
+}
+
+// Gleiche Karte hier und in der Datei: der jüngere Lernstand und der zuletzt geänderte Text gewinnen
+function merge(here, file) {
+  if (!here) return file;
+  const newer = (here.last || 0) > (file.last || 0) ? here : file;
+  const log = [...new Map([...(here.log || []), ...(file.log || [])].map(x => [x[0], x])).values()].sort((x, y) => x[0] - y[0]);
+  return { ...content((here.changed || 0) > (file.changed || 0) ? here : file), ...progress(newer), ...(log.length ? { log } : {}) };
 }
 
 async function restore(file) {
@@ -787,16 +845,16 @@ async function restore(file) {
     if (d.app !== 'karten') throw new Error('Das ist keine Sicherung dieser App.');
     if (!Array.isArray(d.cards) || !Array.isArray(d.media)) throw new Error('Die Sicherung ist unvollständig.');
     const local = new Map(cards.map(c => [c.id, c]));
-    const older = d.cards.filter(c => (local.get(c.id)?.last || 0) > (c.last || 0)).length;
-    if (older && !await ask(`Bei ${older} Karten ist der Lernstand hier neuer als in der Sicherung. Trotzdem ersetzen?`, { ok: 'Ersetzen' })) return;
+    const kept = d.cards.filter(c => (local.get(c.id)?.last || 0) > (c.last || 0)).length;
     const files = d.media.map(m => ({ ...m, data: fromB64(m.data) }));
     keepImagesApart(files, d.cards);
     await write('media', files);
-    await write('cards', d.cards);
+    await write('cards', d.cards.map(c => merge(local.get(c.id), c)));
     saveFolders([...stored(), ...(d.folders || [])]);
     // die Serie mit dem jüngeren Lerntag gewinnt
-    if (Date.parse(d.streak?.day) > (Date.parse(streakData().day) || 0)) localStorage.setItem('streak', JSON.stringify({ n: +d.streak.n || 1, day: d.streak.day }));
-    await load(); scope = ''; home(`${d.cards.length} Karten wiederhergestellt.`);
+    if (Date.parse(d.streak?.day) > (Date.parse(streakData().day) || 0)) saveStreak(+d.streak.n || 1, d.streak.day);
+    await load(); streakFromLog(); scope = '';
+    home(`${d.cards.length} Karten eingelesen.${kept ? ` Bei ${kept} war der Lernstand hier neuer und bleibt.` : ''}`);
   } catch (e) { home(explain(e)); }
 }
 
@@ -807,7 +865,7 @@ async function restore(file) {
   db = await req(open);
   navigator.storage?.persist?.();
   navigator.serviceWorker?.register('sw.js');
-  await load(); home();
+  await load(); streakFromLog(); home();
   // am nächsten Tag den Dino neu zeichnen, wenn die App wieder nach vorn kommt
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('v-home')) home(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && document.body.classList.contains('v-home') && !document.querySelector('.veil')) home(); });
 })().catch(e => app.textContent = 'Fehler: ' + e.message);
