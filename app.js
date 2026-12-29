@@ -89,7 +89,7 @@ function countDay() {
 }
 // Serie aus den Lernprotokollen der Karten übernehmen, wenn sie länger ist (Lerntage vor dem Dino oder vom anderen Gerät)
 function streakFromLog() {
-  const days = new Set(cards.flatMap(c => (c.log || []).map(([t]) => new Date(t).toDateString())));
+  const days = new Set(cards.flatMap(c => (c.log || []).filter(x => !x[2]).map(([t]) => new Date(t).toDateString())));
   const d = new Date(); d.setHours(12, 0, 0, 0);
   if (!days.has(d.toDateString())) d.setDate(d.getDate() - 1);
   const last = d.toDateString();
@@ -101,12 +101,76 @@ function showDino() {
   dino.textContent = `${streakData().day === yesterday() ? '⌛ ' : ''}${streakCount()} 🦖`;
 }
 
-// Eine Karte ist ab Beginn ihres Tages dran, nicht erst zur Uhrzeit vom letzten Mal; nur „Falsch“ wartet 10 Minuten
-const isDue = c => (c.due || 0) < (c.relearn ? Date.now() : new Date().setHours(24, 0, 0, 0));
-const newLeft = () => Math.max(0, cfg.perDay - cards.filter(c => c.first === today()).length);
-function dueCards() {
-  const due = cards.filter(c => inScope(c.deck) && isDue(c));
-  return [...due.filter(c => c.s), ...due.filter(c => !c.s).slice(0, newLeft())];
+// Klausurtermine je Fach: { Fach: [Datum 'JJJJ-MM-TT', Tage am Ende nur zum Wiederholen] }
+const exams = () => { try { return JSON.parse(localStorage.getItem('exams')) || {}; } catch { return {}; } };
+const saveExams = e => localStorage.setItem('exams', JSON.stringify(e));
+const midnight = (date, plus = 0) => new Date(date.getFullYear(), date.getMonth(), date.getDate() + plus).getTime();
+function examOf(fach, all = exams()) {
+  if (!all[fach]) return null;
+  const [date, reserve] = all[fach], [y, m, d] = date.split('-').map(Number), day = new Date(y, m - 1, d);
+  const left = Math.round((midnight(day) - midnight(new Date())) / DAY);
+  if (left < 0) return null;  // vorbei: das Fach läuft normal weiter
+  // an diesen Tagen kommt jede Karte noch einmal dran
+  const slots = Array.from({ length: Math.max(1, reserve) }, (_, i) => midnight(day, -1 - i));
+  return { date, day: midnight(day), left, slots, spread: left > reserve ? left - reserve : left };
+}
+function setExam(fach, date) {
+  const all = exams();
+  delete all[fach];
+  if (date) {
+    all[fach] = [date, 0];
+    all[fach][1] = Math.min(3, Math.floor((examOf(fach, all)?.left || 0) / 3));
+  }
+  saveExams(all);
+}
+
+// Eine Karte sitzt, wenn sie an zwei verschiedenen Tagen hintereinander richtig war und zuletzt „Sicher“ oder „Sehr sicher“
+const known = c => !!c.s && !c.relearn && (c.streak ?? 2) >= 2 && (c.log?.at(-1)?.[1] ?? 3) > 2;
+
+// Was ist heute dran? due: fällige Karten, must: so viele neue braucht ein Fach heute für seine Klausur,
+// free: was danach vom Tageslimit für neue Karten übrig ist
+function plan() {
+  const now = Date.now(), tomorrow = midnight(new Date(), 1), day = today(), all = exams(), coming = new Map();
+  for (const fach of Object.keys(all)) { const e = examOf(fach, all); if (e) coming.set(fach, { ...e, unseen: 0, started: 0, all: 0, known: 0 }); }
+  let started = 0;
+  const due = cards.filter(c => {
+    const e = coming.size && coming.get(subject(c.deck));
+    if (c.first === day) { started++; if (e) e.started++; }
+    if (e) { e.all++; if (!c.s) e.unseen++; else if (known(c)) e.known++; }
+    // eine Karte ist ab Beginn ihres Tages dran, nicht erst zur Uhrzeit vom letzten Mal; nur „Falsch“ wartet 10 Minuten
+    if (c.relearn) return (c.due || 0) < now;
+    let at = c.due || 0;
+    // erst nach der Klausur wieder dran: vorher noch einmal zeigen, auf die letzten Tage verteilt
+    if (e && c.s && at >= e.day && c.last < e.slots.at(-1)) at = e.slots[[...c.id].reduce((n, x) => n + x.charCodeAt(0), 0) % e.slots.length];
+    // vor der Klausur kommt jede Karte täglich, bis sie sitzt
+    if (e && c.s && !known(c)) at = Math.min(at, midnight(new Date(c.last), 1));
+    return at < tomorrow;
+  });
+  let musts = 0;
+  for (const e of coming.values()) {
+    e.must = e.spread ? Math.min(e.unseen, Math.max(0, Math.ceil((e.unseen + e.started) / e.spread) - e.started)) : 0;
+    musts += e.must;
+  }
+  return { due, exams: coming, free: Math.max(0, cfg.perDay - started - musts) };
+}
+// Karten eines Bereichs: Wiederholungen, dann neue (erst das Klausurpensum, dann bis zum Tageslimit)
+function dueCards(key = scope, p = plan()) {
+  const mine = p.due.filter(c => inside(c.deck, key)), must = new Map([...p.exams].map(([fach, e]) => [fach, e.must]));
+  const first = [], rest = [];
+  for (const c of mine) {
+    if (c.s) continue;
+    const n = must.get(subject(c.deck));
+    if (n) { first.push(c); must.set(subject(c.deck), n - 1); } else rest.push(c);
+  }
+  return [...mine.filter(c => c.s), ...first, ...rest.slice(0, p.free)];
+}
+const inDays = n => n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`;
+function examInfo() {
+  const p = plan().exams;
+  if (!scope) return [...p].sort((x, y) => x[1].left - y[1].left).slice(0, 3).map(([fach, e]) => `${esc(fach)}: Klausur ${inDays(e.left)}, ${e.known} von ${e.all} Karten sitzen`).join('<br>');
+  const e = p.get(subject(scope));
+  if (!e) return '';
+  return `Klausur ${inDays(e.left)}${e.left ? '' : '. Viel Erfolg!'}<br>${e.known} von ${e.all} Karten sitzen` + (e.must ? `, heute noch mindestens ${e.must} neue` : e.unseen && e.left ? ', neue Karten für heute geschafft' : '');
 }
 
 // Freiwillig mehr: alle Karten des Bereichs, neue und bekannte gemischt, ohne Tageslimit
@@ -138,11 +202,11 @@ function popup() {
 }
 
 // Eigener Dialog statt prompt()/confirm(): mit input = true wird ein Text abgefragt
-function ask(title, { input = false, value = '', ok = 'OK' } = {}) {
+function ask(title, { input = false, value = '', ok = 'OK', cancel = 'Abbrechen' } = {}) {
   return new Promise(done => {
     const d = popup();
     d.innerHTML = `<p><b>${esc(title)}</b></p><div class="body">${input ? '<textarea rows="1" autocapitalize="off" autocorrect="off"></textarea>' : ''}</div>
-      <div class="row"><button type="button">Abbrechen</button><button type="button" class="primary">${esc(ok)}</button></div>`;
+      <div class="row"><button type="button">${esc(cancel)}</button><button type="button" class="primary">${esc(ok)}</button></div>`;
     const field = d.querySelector('textarea'), [no, yes] = d.querySelectorAll('button');
     const end = result => { d.close(); done(result); };
     no.onclick = () => end(null);
@@ -236,11 +300,8 @@ function library() {
     rows.push({ key: s, name: s, fold: topics(s).length ? expanded.has(s) : null });
     if (expanded.has(s)) topics(s).forEach(d => rows.push({ key: d, name: topic(d), sub: true, fold: null }));
   }
-  const due = cards.filter(isDue), left = newLeft();
-  const count = key => {
-    const mine = due.filter(c => inside(c.deck, key)), seen = mine.filter(c => c.s).length;
-    return `<b>${seen + Math.min(left, mine.length - seen)}</b> / ${cards.filter(c => inside(c.deck, key)).length}`;
-  };
+  const p = plan();
+  const count = key => `<b>${dueCards(key, p).length}</b> / ${cards.filter(c => inside(c.deck, key)).length}`;
   side.innerHTML = `<h2>Bibliothek</h2>${cards.length ? '' : `<div class="phone">${welcome()}</div>`}${rows.map((r, i) => `<div class="frow${r.sub ? ' sub' : ''}${r.key === scope ? ' on' : ''}">
     <button class="name" data-i="${i}"><span>${esc(r.name)}</span><small>${count(r.key)}</small></button>
     ${r.fold === null ? '<span class="ico"></span>' : `<button class="ico" data-fold="${i}" aria-label="${r.fold ? 'Einklappen' : 'Ausklappen'}">${r.fold ? UP : DOWN}</button>`}
@@ -273,9 +334,9 @@ function home(msg = '') {
   view('home');
   if (scope && !allDecks().some(d => inScope(d))) scope = '';
   library();
-  const due = dueCards().length, extra = due ? [] : extraCards();
+  const info = examInfo(), due = dueCards().length, extra = due ? [] : extraCards();
   const more = extra.length ? `Weiterlernen: alle ${extra.length} Karten` : '';
-  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}${cards.length ? '' : welcome()}
+  app.innerHTML = `<button class="back phone" id="up">‹ Bibliothek</button><h1>${esc(scope ? label(scope) : 'Alle Karten')}</h1>${msg ? `<p><b>${esc(msg)}</b></p>` : ''}${cards.length ? '' : welcome()}${info ? `<p>${info}</p>` : ''}
   <button class="primary" id="go" ${due || more ? '' : 'disabled'}>${more || `Lernen: ${due} fällig`}</button>
   <button id="dir">Richtung: ${DIRS[cfg.dir] || DIRS.front}</button>
   <button id="showcards">Karten anzeigen</button>
@@ -299,6 +360,8 @@ async function renameFolder(path) {
   const move = d => inside(d, path) ? to + d.slice(path.length) : d;
   await write('cards', cards.filter(c => inside(c.deck, path)).map(c => ({ ...c, deck: move(c.deck), moved: true, changed: Date.now() })));
   saveFolders(stored().map(move));
+  const all = exams();
+  if (all[path]) { all[to] ??= all[path]; if (to !== path) delete all[path]; saveExams(all); }
   if (expanded.has(path)) expanded.add(to);
   scope = move(scope);
   await load(); library(); editFolder();
@@ -308,6 +371,7 @@ async function deleteFolder(path) {
   const hit = cards.filter(c => inside(c.deck, path));
   if (!await ask(`„${label(path)}“ mit ${hit.length} Karten und Lernstand endgültig löschen?`, { ok: 'Löschen' })) return;
   await remove(hit.map(c => c.id));
+  if (!path.includes('::')) setExam(path, '');
   // das Fach bleibt bestehen, wenn nur ein Thema gelöscht wird
   saveFolders([...stored().filter(d => !inside(d, path)), ...(path.includes('::') ? [subject(path)] : [])]);
   await load();
@@ -315,6 +379,7 @@ async function deleteFolder(path) {
   scope = ''; home('Gelöscht.');
 }
 
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function editFolder() {
   view('edit');
   library();
@@ -324,12 +389,18 @@ function editFolder() {
   <div class="title"><h1>${esc(isTopic ? topic(scope) : scope)}</h1><button class="ico" id="ren" aria-label="Umbenennen">${PENCIL}</button></div>
   ${topics.length ? '<h3>Themen bearbeiten</h3>' : ''}${topics.map((d, i) => `<div class="frow"><span class="name">${esc(topic(d))}</span>
     <button class="ico" data-ren="${i}" aria-label="Umbenennen">${PENCIL}</button><button class="ico red" data-del="${i}" aria-label="Löschen">${TRASH}</button></div>`).join('')}
-  ${isTopic ? '' : '<button id="newtopic">+ Neues Thema</button>'}
+  ${isTopic ? '' : `<label class="opt">Klausurtermin<input type="date" id="exam" min="${iso(new Date())}" value="${examOf(scope)?.date || ''}"></label>${examOf(scope) ? '<button id="noexam">Termin entfernen</button>' : ''}<button id="newtopic">+ Neues Thema</button>`}
   <button id="share">${kind} teilen</button>
   <button class="danger" id="del">${kind} löschen</button>`;
   up.onclick = () => home();
   share.onclick = () => shareFolder(scope);
   ren.onclick = () => renameFolder(scope);
+  if (!isTopic) {
+    // erst beim Verlassen des Felds neu zeichnen, sonst schließt sich die Datumsauswahl beim Drehen
+    exam.onchange = () => setExam(scope, exam.value);
+    exam.onblur = () => { if (document.body.classList.contains('v-edit') && !!examOf(scope) !== !!document.getElementById('noexam')) editFolder(); };
+    if (examOf(scope)) noexam.onclick = () => { setExam(scope, ''); editFolder(); };
+  }
   if (!isTopic) newtopic.onclick = async () => { if (await newFolder(scope)) { expanded.add(scope); library(); editFolder(); } };
   del.onclick = () => deleteFolder(scope);
   app.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => renameFolder(topics[b.dataset.ren]));
@@ -361,14 +432,15 @@ function settings(msg = '') {
   <p><b>Karten importieren:</b> Mit „↓ Import“ in der Bibliothek eine Anki-Datei (.apkg) oder ein Backup laden. Beim Export aus Anki „Ältere Anki-Versionen unterstützen“ anhaken.</p>
   <p><b>Bibliothek:</b> „12 / 105“ heißt: Lernst du hier, sind heute 12 von 105 Karten dran.</p>
   <p><b>Lernen:</b> Beim Lernen erst selbst antworten, dann aufdecken und ehrlich bewerten. „Falsch“: nicht gewusst. „Mit Mühe“: richtig, aber mit Überlegen. „Sicher“: richtig ohne Zögern. „Sehr sicher“: sofort gewusst.</p>
+  <p><b>Klausurtermin:</b> Beim Fach auf das Zahnrad tippen und das Datum eintragen. Die App verteilt die neuen Karten so, dass am Ende Zeit zum Wiederholen bleibt. Jede Karte kommt täglich, bis sie sitzt, also an zwei verschiedenen Tagen richtig war und zuletzt „Sicher“ oder „Sehr sicher“. In den letzten Tagen kommt jede noch einmal. Reicht das Tageslimit für neue Karten nicht für alle Fächer, haben Fächer mit Termin Vorrang.</p>
   <p><b>Umdrehen:</b> Mit „Richtung“ fragst du Frage, Antwort oder gemischt ab. Beide Richtungen teilen sich den Lernstand.</p>
   <p><b>Kartenarten:</b> Beim Erstellen „Normal“, „Bild“ oder „Lückentext“ wählen.</p>
   <p><b>Formeln:</b> Formeln zwischen <code>$ … $</code> (im Text) oder <code>$$ … $$</code> (eigene Zeile) schreiben. Ohne sie werden Brüche, Wurzeln und Indizes nicht korrekt dargestellt, sondern als Text mit Befehlen wie <code>\\frac</code> angezeigt. Die Knöpfe über dem Eingabefeld helfen beim Schreiben.</p>
-  <p><b>Dino:</b> Jeder Tag, an dem du mindestens eine Karte bewertest, zählt. Lässt du einen Tag aus, beginnt der Dino von vorn.</p>
+  <p><b>Dino:</b> Jeder Tag, an dem du mindestens eine Karte bewertest, zählt. Karten, die du in unter einer Sekunde wegtippst, zählen nicht. Lässt du einen Tag aus, beginnt der Dino von vorn.</p>
   <p><b>Teilen:</b> Beim Fach auf das Zahnrad tippen, dann „Fach teilen“. Die Datei enthält nur die Karten, nicht deinen Lernstand.</p>
   <p><b>Sicherung:</b> Etwa einmal pro Woche „↑ Export“ tippen und die Datei in iCloud Drive ablegen. Ohne Sicherung sind gelöschte Daten weg. Zurückholen mit „↓ Import“. Hast du auf zwei Geräten gelernt, bleibt bei jeder Karte der neuere Lernstand. Achtung: Wer die App vom Home-Bildschirm löscht, löscht auch alle Karten.</p>
   </details>
-  <p><small>Version 1.3 · 29.12.2026</small></p>`;
+  <p><small>Version 1.0 · 29.12.2026</small></p>`;
   up.onclick = () => home();
   for (const id of Object.keys(DEFAULTS)) {
     const el = document.getElementById(id);
@@ -710,8 +782,11 @@ document.addEventListener('touchstart', () => {}, { passive: true });
 ['gesturestart', 'gesturechange'].forEach(t => document.addEventListener(t, e => e.preventDefault(), { passive: false }));
 
 let past = [];  // bewertete Karten dieser Runde, für „Vorherige“
+// Durchklicken bemerken: Zeit von der Frage bis zur Bewertung, und wie viele Karten hintereinander zu schnell waren
+const TOO_FAST = 1000;
+let shownAt = 0, rushed = 0;
 function start(list) {
-  past = [];
+  past = []; rushed = 0;
   queue = [...list];
   for (let i = queue.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [queue[i], queue[j]] = [queue[j], queue[i]]; }  // gemischt
   flipped.clear();
@@ -738,6 +813,7 @@ function show(open) {
   const done = 'Fertig für jetzt.' + (+localStorage.getItem('backup') > Date.now() - 7 * DAY ? '' : ' Denk an die Sicherung.');
   if (!c && !past.length) return home(done);
   panel = true; view('study');
+  if (!open) shownAt = performance.now();
   // oben: links raus, rechts vorherige Karte und Bearbeiten
   const top = `<button class="back" id="quit">‹ Beenden</button><div id="acts">${past.length ? `<button id="prev" aria-label="Vorherige Karte">${BACK}</button>` : ''}${c ? `<button id="edit" aria-label="Karte bearbeiten">${PENCIL}</button>` : ''}</div>`;
   const wire = () => {
@@ -759,24 +835,34 @@ function show(open) {
   app.querySelectorAll('[data-g]').forEach(btn => btn.onclick = async () => {
     app.querySelectorAll('[data-g]').forEach(x => x.disabled = true);
     const g = +btn.dataset.g, next = rate(c, g, Date.now());
-    next.log = [...(c.log || []), [next.last, g]];
+    quick = performance.now() - shownAt < TOO_FAST;
+    next.log = [...(c.log || []), quick ? [next.last, g, 1] : [next.last, g]];  // 1: zu schnell, zählt nicht für den Dino
     if (!c.s) next.first = today();
     await write('cards', [next]);
-    countDay(); showDino();
+    if (!quick) { countDay(); showDino(); }
     cards[cards.findIndex(x => x.id === c.id)] = next;
     past.push({ card: c, queue: [...queue] });
     queue.shift(); if (next.relearn) queue.splice(Math.min(g === 1 ? 5 : 8, queue.length), 0, next);  // noch nicht 2× richtig: kommt wieder
+    rushed = quick && g > 1 ? rushed + 1 : 0;  // „Falsch“ darf schnell gehen
+    if (rushed === 3) {
+      rushed = 0;
+      if (await ask('Das ging sehr schnell. Hast du die letzten drei Karten wirklich beantwortet?', { ok: 'Nochmal zeigen', cancel: 'Ja, weiter' })) for (let i = 0; i < 3; i++) await undo();
+    }
     show(false);
   });
 }
 
 // Bewertung zurücknehmen: Lernstand und Reihenfolge wie vor dem Tipp
-async function previous() {
-  document.getElementById('prev').disabled = true;
+async function undo() {
   const last = past.pop();
   await write('cards', [last.card]);
   cards[cards.findIndex(x => x.id === last.card.id)] = last.card;
   queue = last.queue;
+}
+async function previous() {
+  document.getElementById('prev').disabled = true;
+  await undo();
+  shownAt = -Infinity; rushed = 0;  // schon gesehen, Korrigieren darf schnell gehen
   show(true);
 }
 
@@ -803,7 +889,7 @@ async function send(content, name) {
 }
 async function backup() {
   try {
-    await send({ folders: stored(), streak: streakData(), cards, media: pack([...media.values()]) }, `karten-sicherung-${new Date().toISOString().slice(0, 10)}.json`);
+    await send({ folders: stored(), streak: streakData(), exams: exams(), cards, media: pack([...media.values()]) }, `karten-sicherung-${iso(new Date())}.json`);
     localStorage.setItem('backup', Date.now()); home('Sicherung erstellt.');
   } catch (e) { if (e.name !== 'AbortError') home('Sicherung fehlgeschlagen: ' + e.message); }
 }
@@ -851,6 +937,7 @@ async function restore(file) {
     await write('media', files);
     await write('cards', d.cards.map(c => merge(local.get(c.id), c)));
     saveFolders([...stored(), ...(d.folders || [])]);
+    saveExams({ ...d.exams, ...exams() });
     // die Serie mit dem jüngeren Lerntag gewinnt
     if (Date.parse(d.streak?.day) > (Date.parse(streakData().day) || 0)) saveStreak(+d.streak.n || 1, d.streak.day);
     await load(); streakFromLog(); scope = '';

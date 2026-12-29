@@ -1,6 +1,6 @@
 // Offline und bei hängendem Netz aus dem Zwischenspeicher, sonst aus dem Netz (damit Updates ankommen)
-const V = '1.3', C = 'karten-v' + V, WAIT = 3000;
-// ?v= sorgt dafür, dass nie Dateien aus zwei Versionen gemischt werden
+const V = '1.0-2912', C = 'karten-v' + V, WAIT = 3000;
+// V bei jeder Änderung hochzählen, auch in index.html. ?v= sorgt dafür, dass nie Dateien aus zwei Versionen gemischt werden
 const OWN = ['./', 'index.html', `lib.js?v=${V}`, `app.js?v=${V}`, 'manifest.json', 'icon.png'];
 const MATHJAX = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js';
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(async c => {
