@@ -1,5 +1,3 @@
-# karteikarten_web
-
 # Karten
 
 Eine kostenlose Karteikarten-App für iPad und iPhone, direkt im Browser, ohne App Store.
@@ -10,6 +8,7 @@ Eine kostenlose Karteikarten-App für iPad und iPhone, direkt im Browser, ohne A
 - Eigene Karten erstellen: Normal, Bild oder Lückentext
 - Lernen mit Wiederholung in wachsenden Abständen
 - Formeln in LaTeX und Tabellen
+- Klausurtermin pro Fach: verteilt die Karten bis zur Prüfung
 - 🦖 Dino zählt die Lerntage in Folge
 - Einzelne Fächer mit anderen teilen, ohne den eigenen Lernstand
 - Drei Designs: Sonnenaufgang, Schweden und Nadelwald, hell und dunkel
@@ -25,4 +24,4 @@ Eine kostenlose Karteikarten-App für iPad und iPhone, direkt im Browser, ohne A
 
 Karten und Lernstand bleiben auf deinem Gerät. Sichere sie regelmäßig mit „↑ Export“. Wird die App vom Home-Bildschirm gelöscht, sind auch die Karten weg.
 
-Version 1.3 · 29.12.2026
+Version 1.0 · 29.12.2026
